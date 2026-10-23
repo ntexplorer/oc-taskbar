@@ -32,6 +32,7 @@
 3. **接数据** ✅ 代码 / ⏳ 验收：shell（data.shell.list）、subagent（session.list+status）、terminal（persistentPty.list+事件）三通道已实现，零任务时 dim 显示；实测「开任务→计数出现、任务完成→footer 保留 (+N done)」数据链已通（2026-10-23）；切 tab 重置 bug 已修（事实 12，store 单例化），待用户回归验收「开任务→切 tab→侧边栏计数与残影不丢」
 4. **打磨** ✅ 代码 / ⏳ 验收（v1.0.1，2026-10-23 下午）：任务明细列表（点击展开）、完成保留 60s、零任务淡显、`attention.notify` 完成通知（storage 可关）、`prompt.footer` 紧凑徽标（sidebar 关闭时兜底）均已实现；v1.0.1 修复切 tab 状态重置（事实 12）+ 对抗审查加固（事实 13 等共 9 项，含 sticky last-good、data.on 防护、窄终端 subagent 兜底 hydrate、For 引用稳定）。待用户真实 TUI 回归验收（含通知声音是否真响，probe 有成败记录）
 [历史内容已脱敏]
+6. **v1.2 提案：第 4 通道「根会话忙碌」（2026-10-23 立项，待开发）**：现有三通道观测不到根会话自身在跑——前台工具/MCP 调用挂起时任务栏恒零（用户 2026-10-23 实测：主会话 zread 卡死数分钟，任务栏始终「暂无任务」）。数据源：`data.session.list()` 中 parentID 为空且 `status(id)==="running"` 的根会话，默认排除当前 tab（slot input 的 sessionID；是否改为含当前会话 dim 显示，开发时定——「能不能关机」理论上需要完整性，但当前会话有 TUI spinner 可见）。显示：💬 + 会话 title（title 本就是自然语言，复用 labelCache/stable）；busy 语义对齐上游 session-tabs.tsx（running || pending 非 synthetic，首版保守只取 running）。与 tab 栏自带 busy 指示的冗余是有意为之（tab 指示太不显眼；且根会话在服务端跑，service stop/关机会杀——正是本插件使命）。工程约束沿用事实 10/12/13（挂载 sync、store 单例、sticky last-good）。验收：①任一 tab 的主会话发起长任务（含挂起的 MCP 调用）→ 任务栏出现该会话行 ②切 tab 计数保留 ③完成 ✓ 残影 60s ④与三通道不重复计数
 
 ## 约束
 
@@ -43,7 +44,7 @@
 
 ## 开发工作流
 
-- **接续指引**：新会话先读本文件 → 看「技术进度」第 3/4/5 条验收状态（当前：v1.1.1 已同步到插件目录 `~/.config/opencode/plugins/oc-taskbar`；已验收 emoji/中文语种/完成残影/通知/跨 tab 任务/在跑行点击展开；**待终验**：`💻 后台命令` 兜底标签生效、以及 v1.0.1 遗留回归项「开任务→切 tab→计数与残影不丢」，终验建议重启 TUI 后进行以避开热重载残留）→ 验收通过后做部署（约束节：外部手册 加部署步骤、关闭其待办 9）。本仓改动提交后须重新 robocopy 才会生效
+- **接续指引**：新会话先读本文件 → 看「技术进度」第 3/4/5 条验收状态（当前：v1.1.1 已同步到插件目录 `~/.config/opencode/plugins/oc-taskbar`；已验收 emoji/中文语种/完成残影/通知/跨 tab 任务/在跑行点击展开；**待终验**：`💻 后台命令` 兜底标签生效、以及 v1.0.1 遗留回归项「开任务→切 tab→计数与残影不丢」，终验建议重启 TUI 后进行以避开热重载残留）→ 验收通过后做部署（约束节：外部手册 加部署步骤、关闭其待办 9）。**下一开发项：第 6 条 v1.2 第 4 通道「根会话忙碌」（已立项，数据源/显示/验收标准见该条）**。本仓改动提交后须重新 robocopy 才会生效
 - 环境：opencode v2.1.x（CLI 用 `opencode.cmd`，PowerShell 会拦截 .ps1）；插件**不需要** npm i / node_modules（peer 依赖由宿主提供）
 - 装载：`robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，TUI 热重载；无头探针：`Start-Process opencode.cmd --print-logs [-c]` 重定向日志 + 12s 杀进程（注意 dump 文本是会话内容回显 + 增量渲染拆 cell，**不可 grep 验证渲染**，用 OC_TASKBAR_PROBE 或真实终端）
 - 验证循环：改 tui.tsx → robocopy 同步 → 真实 TUI 看侧边栏 → 开个后台任务看计数变化
