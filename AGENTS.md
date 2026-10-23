@@ -44,9 +44,9 @@
 
 ## 开发工作流
 
-- **接续指引**：新会话先读本文件 → 看「技术进度」第 3/4/5 条验收状态（当前：v1.1.1 已同步到插件目录 `~/.config/opencode/plugins/oc-taskbar`；已验收 emoji/中文语种/完成残影/通知/跨 tab 任务/在跑行点击展开；**待终验**：`💻 后台命令` 兜底标签生效、以及 v1.0.1 遗留回归项「开任务→切 tab→计数与残影不丢」，终验建议重启 TUI 后进行以避开热重载残留）→ 验收通过后做部署（约束节：外部手册 加部署步骤、关闭其待办 9）。**下一开发项：第 6 条 v1.2 第 4 通道「根会话忙碌」（已立项，数据源/显示/验收标准见该条）**。本仓改动提交后须重新 robocopy 才会生效
+- **接续指引**：新会话先读本文件 → 看「技术进度」第 3/4/5 条验收状态（当前：v1.1.1 已同步到插件目录 `~/.config/opencode/plugins/oc-taskbar`；已验收 emoji/中文语种/完成残影/通知/跨 tab 任务/在跑行点击展开；**待终验**：`💻 后台命令` 兜底标签生效、以及 v1.0.1 遗留回归项「开任务→切 tab→计数与残影不丢」，终验建议重启 TUI 后进行以避开热重载残留）→ 部署已闭环（外部手册步骤 8 + 待办 9 关闭，2026-10-23）。**下一开发项：第 6 条 v1.2 第 4 通道「根会话忙碌」（已立项，先做前置实验）**。本仓改动提交后须重新 robocopy 才会生效；**凡 robocopy 后重启 TUI 再验收**（热重载残留，见第 5 条）
 - 环境：opencode v2.1.x（CLI 用 `opencode.cmd`，PowerShell 会拦截 .ps1）；插件**不需要** npm i / node_modules（peer 依赖由宿主提供）
-- 装载：`robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，TUI 热重载；无头探针：`Start-Process opencode.cmd --print-logs [-c]` 重定向日志 + 12s 杀进程（注意 dump 文本是会话内容回显 + 增量渲染拆 cell，**不可 grep 验证渲染**，用 OC_TASKBAR_PROBE 或真实终端）
+- 装载：`robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，TUI 热重载；无头探针：`Start-Process opencode.cmd --print-logs [-c]` 重定向日志 + 12s 杀进程（2026-10-23 实测 taskkill /T 只杀 cmd 壳、opencode.exe 子进程泄漏——上午探针累计泄漏 16 个僵尸进程连着服务；清杀法：`Get-WmiObject Win32_Process -Filter "name='opencode.exe'" | Where-Object CommandLine -match '--print-logs' | ForEach-Object { Stop-Process $_.ProcessId -Force }`）（注意 dump 文本是会话内容回显 + 增量渲染拆 cell，**不可 grep 验证渲染**，用 OC_TASKBAR_PROBE 或真实终端）
 - 验证循环：改 tui.tsx → robocopy 同步 → 真实 TUI 看侧边栏 → 开个后台任务看计数变化
 - 提交：conventional commits（`feat(slot): ...`、`docs: ...`）；远程已建（2026-10-23）：`github.com/ntexplorer/oc-taskbar`（public，MIT）——提交后 `git push`；若 push 直连失败，按外部手册的 AGENTS.md 坑位 8 处置（等待自愈或 gh api 通道）；部署归外部手册步骤 8 管辖（clone + robocopy），其他终端照该步骤即装
 
