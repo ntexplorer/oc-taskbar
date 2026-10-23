@@ -35,6 +35,8 @@ robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD 
 # 然后启动 opencode TUI；改代码后重新 robocopy，TUI 会热重载（watch + reconcile）
 ```
 
+[历史内容已脱敏]
+
 诊断开关：设 `OC_TASKBAR_PROBE=<文件路径>` 后，插件在徽标挂载与计数变化时向该文件追加一行（默认零 IO）。注意：无 tty 的重定向终端宽度不足时 OpenTUI 不挂载侧边栏，徽标自然不渲染——需在真实终端里验收。
 
 ## 开发
