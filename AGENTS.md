@@ -24,6 +24,7 @@
 12. **Slot 组件随 input 变化整体重建**（2026-10-23 实测，v1.0 头号 bug）：切换 tab → sidebar Slot 的 input（sessionID）变化 → render 重新调用 → **组件实例被销毁重建**，实例内一切本地 state（signal、缓存、onCleanup 挂的事件订阅）随之丢失；而 prompt.footer 的 Slot 无 input，切 tab 不重建——曾致「sidebar 切 tab 后重置为 none、footer 却保留 (+N done)」。对策：任务跟踪全部放模块级 `createRoot` 单例 store（setup 时创建），组件退化为纯视图。已知开发期干扰：热重载重载模块会建第二个 store，旧 root 不 dispose——重启 TUI 前可能 probe 双行/通知双响
 13. **数据读取必须 sticky last-good**（对抗审查发现）：`data.shell.list()`/`session.list()` 瞬时抛错若 catch 成 `[]`，与「任务全部退出」不可区分 → 假完成风暴（误响通知+假残影 60s）。所有读取失败一律返回上次好值；`persistentPty.list` 失败保持旧列表不清空（误报完成比漏报危险——「能不能关机」判断场景）
 14. **内置 Todo 侧边栏与插件不冲突、语义互补**（2026-10-23 调研）：v2 有 `packages/tui/src/feature-plugins/sidebar/todo.tsx`，显示会话中**最近一次完成的 `todowrite` 工具调用**内容（`util/todo.ts` 的 `sessionTodos` findLast 解析，四态 `[ ] [•] [✓] [-]`，>2 项可 `onMouseDown` 折叠）。更新完全依赖模型自觉调工具——「执行中忘记勾完成」的 v1 痛点 v2 依旧。与 oc-taskbar：数据源不同（message 流 vs shell/session/pty 客观状态）、挂载不冲突（内置在 Slot 内部上方、插件 append 下方）、语义互补（todo=计划/主观可过期，taskbar=执行/客观实时）——插件恰好是 todo 不可信的解药
+[历史内容已脱敏]
 
 ## 技术进度（v0.1 原型，四步）
 
@@ -33,6 +34,7 @@
 4. **打磨** ✅ 代码 / ⏳ 验收（v1.0.1，2026-10-23 下午）：任务明细列表（点击展开）、完成保留 60s、零任务淡显、`attention.notify` 完成通知（storage 可关）、`prompt.footer` 紧凑徽标（sidebar 关闭时兜底）均已实现；v1.0.1 修复切 tab 状态重置（事实 12）+ 对抗审查加固（事实 13 等共 9 项，含 sticky last-good、data.on 防护、窄终端 subagent 兜底 hydrate、For 引用稳定）。待用户真实 TUI 回归验收（含通知声音是否真响，probe 有成败记录）
 [历史内容已脱敏]
 6. **v1.2 提案：第 4 通道「根会话忙碌」（2026-10-23 立项，待开发）**：现有三通道观测不到根会话自身在跑——前台工具/MCP 调用挂起时任务栏恒零（用户 2026-10-23 实测：主会话 zread 卡死数分钟，任务栏始终「暂无任务」）。数据源：`data.session.list()` 中 parentID 为空且 `status(id)==="running"` 的根会话，默认排除当前 tab（slot input 的 sessionID；是否改为含当前会话 dim 显示，开发时定——「能不能关机」理论上需要完整性，但当前会话有 TUI spinner 可见）。显示：💬 + 会话 title（title 本就是自然语言，复用 labelCache/stable）；busy 语义对齐上游 session-tabs.tsx（running || pending 非 synthetic，首版保守只取 running）。与 tab 栏自带 busy 指示的冗余是有意为之（tab 指示太不显眼；且根会话在服务端跑，service stop/关机会杀——正是本插件使命）。工程约束沿用事实 10/12/13（挂载 sync、store 单例、sticky last-good）。验收：①任一**其他** tab 的主会话发起长任务（含挂起的 MCP 调用）→ 任务栏出现该会话行（当前 tab 默认排除，见上）②切 tab 计数保留 ③完成 ✓ 残影 60s ④「不重复计数」指同一工作单位只计一次——pty 终端与根会话属不同工作单位，💬 行与终端行并存不算重复。**开发前置实验**：实测 MCP 挂起时当前 tab 的 TUI spinner 是否持续显示（v1 教训：spinner 会失效），据此定夺「当前会话 dim 显示」还是维持排除。边界：根会话 title 未生成时（新会话首任务在跑）用兜底标签（参照 v1.1 fallbackLang 兜底思路）
+7. **断连自愈** ✅ 代码 / ⏳ 验收（v1.1.2，2026-10-26）：修复「侧栏偶发不显示在跑 shell、内置任务面板却显示」——根因=事实 15（SSE 断连丢事件 + 宿主重连不重拉 shell + 插件只 sync 一次）。对策：`server.connected` 触发全量重同步（shell / 已 hydrate 的 root families / 终端 / fallbackHydrate）+ 60s 兜底 poll（失败 sticky last-good 天然免疫）；断连幽灵行同治。验收法：重启 TUI → 开后台任务 → 断网或合盖几秒制造重连 → 重连后侧栏应自动补上该任务（probe 可见 `resync all (server.connected)` 行）
 
 ## 约束
 
