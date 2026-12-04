@@ -337,4 +337,27 @@ describe("quota", () => {
     })
     assert.equal(fetch.calls.length, 0)
   })
+
+  it("keeps the last good Zhipu window when the percentage is missing", async () => {
+    const good = await s.fetchQuota({ zhipu: "k" }, { fetchImpl: fakeFetch({ [ZHIPU]: ok({ code: 200, data: { limits: [limit(3, 5, { percentage: 42.5, currentValue: 1, usage: 2 })] } }) }).impl })
+    const bad = await s.fetchQuota({ zhipu: "k" }, { fetchImpl: fakeFetch({ [ZHIPU]: ok({ code: 200, data: { limits: [limit(3, 5, { currentValue: 1, usage: 2 })] } }) }).impl })
+    assert.equal(bad.zhipuFive, undefined)
+    assert.deepEqual(bad.errors, ["zhipu: percent missing"])
+    const merged = s.mergeQuota(good, bad)
+    assert.equal(merged.zhipuFive?.percent, 42.5)
+    assert.equal(merged.at, good.at)
+  })
+
+  it("parses a Zhipu percentage given as a string", async () => {
+    const state = await s.fetchQuota({ zhipu: "k" }, { fetchImpl: fakeFetch({ [ZHIPU]: ok({ code: 200, data: { limits: [limit(3, 5, { percentage: "42.5" })] } }) }).impl })
+    assert.equal(state.zhipuFive?.percent, 42.5)
+    assert.equal(state.errors.length, 0)
+  })
+
+  it("still shows a genuine 0% Zhipu window", async () => {
+    const state = await s.fetchQuota({ zhipu: "k" }, { fetchImpl: fakeFetch({ [ZHIPU]: ok({ code: 200, data: { limits: [limit(3, 5, { percentage: 0 })] } }) }).impl })
+    assert.equal(state.zhipuFive?.percent, 0)
+    assert.equal(state.zhipuFive?.short, "⚡ GLM 5h 0%")
+    assert.equal(state.errors.length, 0)
+  })
 })

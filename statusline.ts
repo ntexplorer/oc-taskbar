@@ -65,6 +65,14 @@ export type ProviderKeys = {
 
 type FetchLike = (input: string, init?: any) => Promise<any>
 
+/** A finite number or a numeric string; null, "", booleans and NaN are unusable. */
+const numberOrUndefined = (value: unknown): number | undefined => {
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined
+  if (typeof value !== "string" || value.trim() === "") return undefined
+  const n = Number(value)
+  return Number.isFinite(n) ? n : undefined
+}
+
 const finite = (value: unknown): number => {
   const n = typeof value === "number" ? value : Number(value)
   return Number.isFinite(n) ? n : 0
@@ -315,8 +323,9 @@ const deepseekLine = (json: any, now: number): QuotaLine => {
 
 const zhipuPercent = (entry: any): number | undefined => {
   if (!entry) return undefined
-  const percent = finite(entry.percentage)
-  return Number.isFinite(percent) ? percent : undefined
+  // A missing or non-numeric percentage used to collapse to 0 through
+  // `finite`, which made an exhausted window look untouched.
+  return numberOrUndefined(entry.percentage)
 }
 
 const zhipuLine = (entry: any, label: string, withDate: boolean, now: number, prefix = ""): QuotaLine | undefined => {
@@ -367,12 +376,13 @@ export async function fetchQuota(
           if (json?.code !== undefined && String(json.code) !== "200") throw new Error(`code ${json.code}`)
           const limits = Array.isArray(json?.data?.limits) ? json.data.limits : []
           const credits = limits.filter((entry: any) => entry?.type === "CREDIT_LIMIT")
+          if (credits.length === 0) throw new Error("no CREDIT_LIMIT")
           const five = credits.find((entry: any) => finite(entry?.unit) === 3 && finite(entry?.number) === 5) ?? credits[0]
           const week =
             credits.find((entry: any) => finite(entry?.unit) === 6 && finite(entry?.number) === 1) ?? credits[1]
           zhipuFive = zhipuLine(five, "5h", false, now, "⚡ GLM ")
           zhipuWeek = zhipuLine(week, "周", true, now)
-          if (!zhipuFive && !zhipuWeek) throw new Error("no CREDIT_LIMIT")
+          if (!zhipuFive && !zhipuWeek) throw new Error("percent missing")
         })
         .catch((error) => {
           errors.push(`zhipu: ${String(error?.message ?? error)}`)
