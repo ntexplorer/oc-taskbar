@@ -15,6 +15,7 @@ import {
   localTimezone,
   mergeQuota,
   minimaxUrl,
+  usedMinimaxFive,
   providerCost,
   readProviderKeys,
   startOfMonth,
@@ -1586,17 +1587,18 @@ function createTaskStore(context: Plugin.Context) {
     if (q.deepseek) lines.push(`${q.deepseek.short}\n  ${q.deepseek.detail}`)
     if (q.zhipuFive) lines.push(`${q.zhipuFive.short}\n  ${q.zhipuFive.detail}`)
     if (q.zhipuWeek) lines.push(`${q.zhipuWeek.short}\n  ${q.zhipuWeek.detail}`)
-    // Same rule as the sidebar: the 5-hour window is listed only once something
-    // has actually used it (M4 spends the weekly window only), so an untouched
-    // window does not clutter the dialog.
-    const mmFive = (q.minimaxFive?.percent ?? 0) > 0 ? q.minimaxFive : undefined
+    // Same rule as the sidebar (`usedMinimaxFive`): the 5-hour window is listed
+    // only once something has actually used it (M4 spends the weekly window
+    // only), so an untouched window does not clutter the dialog.
+    const mmFive = usedMinimaxFive(q.minimaxFive)
     if (mmFive) lines.push(`${mmFive.short}\n  ${mmFive.detail}`)
     if (q.minimaxWeek) lines.push(`${q.minimaxWeek.short}\n  ${q.minimaxWeek.detail}`)
     if (!q.deepseek && !q.zhipuFive && !q.zhipuWeek && !q.minimaxFive && !q.minimaxWeek) lines.push(p.status.noQuota)
 
-    // Totals stay on the catalog price: a subscription does not bill extra, so
-    // the MiniMax share is only labelled to keep it from reading as spend.
-    let minimaxSeen = Boolean(q.minimaxFive || q.minimaxWeek)
+    // Totals stay on the catalog price. "In plan" is only claimed when the
+    // subscription endpoint actually answered: a pay-as-you-go key spends real
+    // money, so labelling that as included in the plan would be a lie.
+    const mmPlan = Boolean(q.minimaxFive || q.minimaxWeek)
     const today = todayStats()
     if (today) {
       lines.push(
@@ -1608,19 +1610,17 @@ function createTaskStore(context: Plugin.Context) {
       const split: string[] = []
       if (dsCost) split.push(`DeepSeek ${money(dsCost)}`)
       if (glmCost) split.push(`GLM ${money(glmCost)}`)
-      if (mmCost) split.push(`MiniMax ${money(mmCost)}（${p.status.inPlan}）`)
+      if (mmCost) split.push(`MiniMax ${money(mmCost)}${mmPlan ? `（${p.status.inPlan}）` : ""}`)
       if (split.length > 0) lines.push(`  ${split.join(" · ")}`)
-      if (mmCost) minimaxSeen = true
     }
     const month = monthStats()
     if (month) {
       const mmMonth = providerCost(month, /minimax/i)
       lines.push(
-        `${p.status.quota} ${new Date().getMonth() + 1}月: ${moneyBoth(month.cost)} · ${formatTokens(month.tokens)} tok${mmMonth ? p.status.inPlanMonth(money(mmMonth)) : ""}`,
+        `${p.status.quota} ${new Date().getMonth() + 1}月: ${moneyBoth(month.cost)} · ${formatTokens(month.tokens)} tok${mmMonth && mmPlan ? p.status.inPlanMonth(money(mmMonth)) : ""}`,
       )
-      if (mmMonth) minimaxSeen = true
     }
-    if (minimaxSeen) lines.push(p.status.mPlanNote)
+    if (mmPlan) lines.push(p.status.mPlanNote)
     if (currency() === "CNY") lines.push(`≈ 1 USD = ${fxRate().toFixed(2)} CNY · ${fxNote()}`)
     const ctx = contextInfo()
     if (ctx) {
@@ -1977,7 +1977,7 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
   }
   // M4 does not consume the 5-hour window, so it stays hidden until something
   // actually used it; the weekly window is the number that matters there.
-  const minimaxFive = () => ((s.quota().minimaxFive?.percent ?? 0) > 0 ? s.quota().minimaxFive : undefined)
+  const minimaxFive = () => usedMinimaxFive(s.quota().minimaxFive)
   return (
     <box>
       <text fg={theme.text.base}>
@@ -2024,7 +2024,8 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
           <text>
             <span style={{ fg: theme.text.muted }}>{`${p().status.quota}  `}</span>
             <span style={{ fg: percentColor(s.quota().minimaxWeek?.percent ?? minimaxFive()?.percent) }}>
-              {minimaxFive() ? `${minimaxFive()?.short} · ` : ""}
+              {minimaxFive()?.short}
+              {minimaxFive() && s.quota().minimaxWeek ? " · " : ""}
               {s.quota().minimaxWeek?.short}
             </span>
           </text>
@@ -2108,9 +2109,10 @@ export function FooterBadge(props: { context: Plugin.Context; sessionID?: string
     if (tasks.status.pref("footer")) {
       const q = tasks.status.quota()
       // Every low window gets its own badge: an else-if chain used to hide the
-      // later ones behind DeepSeek, and the weekly window was never checked.
+      // later ones behind DeepSeek, and the GLM weekly window was never checked.
       if (q.deepseek?.low) parts.push(q.deepseek.short)
       if (q.zhipuFive?.low) parts.push(`⚡${Math.round(q.zhipuFive.percent ?? 0)}%`)
+      if (q.zhipuWeek?.low) parts.push(`⚡周${Math.round(q.zhipuWeek.percent ?? 0)}%`)
       if (q.minimaxWeek?.low) parts.push(`🚀${Math.round(q.minimaxWeek.percent ?? 0)}%`)
     }
     return parts.length > 0 ? parts.join(" · ") : undefined

@@ -530,7 +530,7 @@ describe("MiniMax M Plan quota", () => {
   it("never reports a non-general model row", () => {
     assert.throws(
       () => s.minimaxLines({ model_remains: [{ model_name: "video", current_weekly_remaining_percent: 10 }] }, NOW),
-      /no general model_remains/,
+      /no general model_remains \(saw: video\)/,
     )
     const general = s.minimaxLines({ model_remains: [{ model_name: "General", current_weekly_remaining_percent: 10 }] }, NOW)
     assert.equal(general.week?.percent, 90)
@@ -585,6 +585,23 @@ describe("MiniMax M Plan quota", () => {
     assert.ok(lines.week?.detail.endsWith("重置 —"))
   })
 
+  it("clamps float drift at the window edges", () => {
+    const lines = s.minimaxLines(
+      {
+        model_remains: [
+          {
+            model_name: "general",
+            current_interval_remaining_percent: 100.0000001,
+            current_weekly_remaining_percent: -0.0000001,
+          },
+        ],
+      },
+      NOW,
+    )
+    assert.equal(lines.five?.percent, 0)
+    assert.equal(lines.week?.percent, 100)
+  })
+
   it("lets MiniMax fail on its own", async () => {
     const state = await s.fetchQuota(
       { deepseek: "k-d", minimax: "k-m" },
@@ -597,6 +614,22 @@ describe("MiniMax M Plan quota", () => {
     assert.equal(state.minimaxWeek, undefined)
     assert.deepEqual(state.errors, ["minimax: HTTP 401"])
   })
+})
+
+describe("used 5-hour window", () => {
+  const line = (percent) => ({
+    label: "5h",
+    short: `🚀 MM 5h ${Math.round(percent)}%`,
+    detail: "",
+    percent,
+    low: false,
+    at: NOW,
+  })
+  eq("hides a missing window", s.usedMinimaxFive(undefined), undefined)
+  eq("hides an untouched window", s.usedMinimaxFive(line(0)), undefined)
+  eq("hides a window that only rounds to zero", s.usedMinimaxFive(line(0.4)), undefined)
+  eq("keeps a window that rounds to one percent", s.usedMinimaxFive(line(0.6)), line(0.6))
+  eq("keeps a used window", s.usedMinimaxFive(line(5)), line(5))
 })
 
 describe("MiniMax endpoint", () => {

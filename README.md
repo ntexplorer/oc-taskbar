@@ -118,7 +118,7 @@ When a subagent goes idle, opencode delivers its report to the parent and delete
 
 Amounts are **CNY by default in the Chinese UI** (`≈¥`), USD in the English UI. The USD/CNY rate is fetched live (jsDelivr `@fawazahmed0/currency-api`), refreshed every 6 hours, cached across restarts, and falls back to the last good rate and then `7.2`. Set `OC_TASKBAR_USD_CNY` to override. `/quota` always shows the original USD value and the current rate.
 
-M Plan is a subscription: the MiniMax share of the session/today/month figures is a catalog-price equivalent, not extra spend. Totals are unchanged, and `/quota` labels that share as included in the plan.
+M Plan is a subscription: the MiniMax share of the session/today/month figures is a catalog-price equivalent, not extra spend. Totals are unchanged, and `/quota` labels that share as included in the plan — but only when the subscription endpoint actually answered; a pay-as-you-go key is shown without the label.
 
 ### Notifications
 
@@ -128,7 +128,7 @@ Advanced: notification channels respect the plugin storage flags `notify` and `n
 
 ### Footer fallback
 
-When the sidebar is hidden, the composer footer shows only the compact essentials: `🏃1 +2✅` (running + recently finished), `🎫1` (stuck reports), and a low-quota warning (`💠` for low DeepSeek balance, `⚡N%` for high GLM 5-hour usage, `🚀N%` for a MiniMax weekly window that is ≥80% used). Every low window gets its own badge.
+When the sidebar is hidden, the composer footer shows only the compact essentials: `🏃1 +2✅` (running + recently finished), `🎫1` (stuck reports), and a low-quota warning (`💠` for low DeepSeek balance, `⚡N%` for high GLM 5-hour usage, `⚡周N%` for high GLM weekly usage, `🚀N%` for a MiniMax weekly window that is ≥80% used). Every low window gets its own badge.
 
 ## Configuration
 

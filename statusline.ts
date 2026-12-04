@@ -417,9 +417,13 @@ const windowEnd = (entry: any, endKey: string, remainsKey: string, now: number):
 
 const windowPercent = (entry: any, remainingKey: string, totalKey: string, usageKey: string): number | undefined => {
   const remaining = numberOrUndefined(entry?.[remainingKey])
-  if (remaining !== undefined) return remaining >= 0 && remaining <= 100 ? 100 - remaining : undefined
-  // Legacy shape: `usage_count` is documented as usage but actually holds the
-  // remaining count, so used = (total - remaining) / total.
+  // Tolerate float drift at the edges: dropping the main number over 100.0000001
+  // would hide the window entirely.
+  if (remaining !== undefined)
+    return remaining >= -1 && remaining <= 101 ? Math.min(100, Math.max(0, 100 - remaining)) : undefined
+  // Legacy shape: third-party reports say `usage_count` holds the *remaining*
+  // count even though it is named usage. That is unverified — M Plan returns 0
+  // for every count, so this only matters if the response shape changes.
   const total = numberOrUndefined(entry?.[totalKey])
   const left = numberOrUndefined(entry?.[usageKey])
   if (total === undefined || left === undefined || total <= 0 || left < 0 || left > total) return undefined
@@ -457,7 +461,13 @@ export const minimaxLines = (json: any, now: number): { five?: QuotaLine; week?:
   // Never fall back to "the first entry": a video-only row would otherwise be
   // reported as the M Plan quota.
   const entry = list.find((item: any) => MINIMAX_MODELS.has(String(item?.model_name ?? "").toLowerCase()))
-  if (!entry) throw new Error("no general model_remains")
+  if (!entry) {
+    const seen = list
+      .slice(0, 5)
+      .map((item: any) => String(item?.model_name ?? "?"))
+      .join(",")
+    throw new Error(seen ? `no general model_remains (saw: ${seen})` : "no general model_remains")
+  }
   const five = minimaxLine(
     "5h",
     windowPercent(entry, "current_interval_remaining_percent", "current_interval_total_count", "current_interval_usage_count"),
@@ -477,6 +487,15 @@ export const minimaxLines = (json: any, now: number): { five?: QuotaLine; week?:
   if (!five && !week) throw new Error("no usable window")
   return { five, week }
 }
+
+/**
+ * A MiniMax 5-hour window nothing has used yet stays out of the UI: M4 spends
+ * the weekly window only, so an untouched window is noise. Shared by the
+ * sidebar and `/quota` so the two cannot drift apart. The threshold matches
+ * what is displayed — a window that rounds to `0%` counts as unused.
+ */
+export const usedMinimaxFive = (line: QuotaLine | undefined): QuotaLine | undefined =>
+  line && Math.round(line.percent ?? 0) > 0 ? line : undefined
 
 /** DeepSeek balance + Zhipu Coding Plan windows + MiniMax M Plan windows. Each provider fails independently. */
 export async function fetchQuota(
