@@ -54,6 +54,8 @@ export type QuotaState = {
   readonly deepseek?: QuotaLine
   readonly zhipuFive?: QuotaLine
   readonly zhipuWeek?: QuotaLine
+  readonly minimaxFive?: QuotaLine
+  readonly minimaxWeek?: QuotaLine
   readonly at?: number
   readonly errors: ReadonlyArray<string>
 }
@@ -61,6 +63,7 @@ export type QuotaState = {
 export type ProviderKeys = {
   readonly deepseek?: string
   readonly zhipu?: string
+  readonly minimax?: string
 }
 
 type FetchLike = (input: string, init?: any) => Promise<any>
@@ -263,21 +266,34 @@ export async function readProviderKeys(client: any): Promise<ProviderKeys> {
     const preferred = matches.find((entry) => entry?.active === true) ?? (matches.length === 1 ? matches[0] : undefined)
     return value(preferred) ?? fromEnv(envs)
   }
+  // The quota endpoint only accepts a subscription key, so a plan integration
+  // wins over an active pay-as-you-go one, and entries without a usable key
+  // never shadow one that has it. The type check stays strict on purpose:
+  // an OAuth token must not be sent as a bearer key.
+  const pickPlan = (match: (id: string) => boolean, plan: RegExp, envs: readonly string[]): string | undefined => {
+    const matches = entries.filter((entry) => match(String(entry?.integrationID ?? "").toLowerCase()) && value(entry) !== undefined)
+    const preferred =
+      matches.find((entry) => plan.test(String(entry?.integrationID ?? "").toLowerCase())) ??
+      matches.find((entry) => entry?.active === true) ??
+      (matches.length === 1 ? matches[0] : undefined)
+    return value(preferred) ?? fromEnv(envs)
+  }
   return {
     deepseek: pick((id) => id.includes("deepseek"), ["DEEPSEEK_API_KEY"]),
     zhipu: pick(
       (id) => /zhipu|zai|bigmodel/.test(id),
       ["ZAI_API_KEY", "BIGMODEL_API_KEY", "ZHIPU_API_KEY", "ZHIPUAI_API_KEY", "GLM_API_KEY"],
     ),
+    minimax: pickPlan((id) => id.includes("minimax"), /coding-plan|token-plan/, ["MINIMAX_API_KEY"]),
   }
 }
 
-async function getJson(url: string, key: string, fetchImpl: FetchLike): Promise<any> {
+async function getJson(url: string, key: string, fetchImpl: FetchLike, extraHeaders?: Record<string, string>): Promise<any> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 8_000)
   try {
     const response = await fetchImpl(url, {
-      headers: { Authorization: `Bearer ${key}`, Accept: "application/json" },
+      headers: { Authorization: `Bearer ${key}`, Accept: "application/json", ...extraHeaders },
       signal: controller.signal,
     })
     if (!response?.ok) throw new Error(`HTTP ${response?.status ?? "?"}`)
@@ -344,7 +360,125 @@ const zhipuLine = (entry: any, label: string, withDate: boolean, now: number, pr
   }
 }
 
-/** DeepSeek balance + Zhipu Coding Plan windows. Each provider fails independently. */
+// ---- MiniMax M Plan ----
+// Official CN endpoint (platform.minimax.cn FAQ). The response carries
+// *remaining* percentages for a 5-hour and a weekly window: `*_time` fields
+// are epoch milliseconds, `remains_time` / `weekly_remains_time` are
+// remaining durations in milliseconds. The legacy count fields are 0 on M
+// Plan, so they are only consulted when no percentage is present.
+const MINIMAX_URL = "https://www.minimax.cn/v1/token_plan/remains"
+const MINIMAX_MODELS = new Set(["general"])
+const MINIMAX_ICON = "🚀"
+const MINIMAX_PAST_MS = 24 * 3_600_000
+const MINIMAX_FUTURE_MS = 30 * 24 * 3_600_000
+
+/** `OC_TASKBAR_MINIMAX_URL` may point elsewhere, but never over plain HTTP. */
+export const minimaxUrl = (env: Record<string, string | undefined> = process.env): string => {
+  const override = env.OC_TASKBAR_MINIMAX_URL?.trim()
+  if (!override) return MINIMAX_URL
+  try {
+    const url = new URL(override)
+    return url.protocol === "https:" ? url.toString() : MINIMAX_URL
+  } catch {
+    return MINIMAX_URL
+  }
+}
+
+const timeNumber = (value: unknown): number | undefined => {
+  const n = numberOrUndefined(value)
+  if (n !== undefined) return n
+  if (typeof value !== "string" || value.trim() === "") return undefined
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+/** Epoch milliseconds for an absolute field, accepting seconds as a fallback. */
+const absoluteMs = (value: unknown, now: number): number | undefined => {
+  const n = timeNumber(value)
+  if (n === undefined) return undefined
+  for (const ms of [n, n * 1000]) if (ms >= now - MINIMAX_PAST_MS && ms <= now + MINIMAX_FUTURE_MS) return ms
+  return undefined
+}
+
+/** Milliseconds left for a duration field, accepting seconds as a fallback. */
+const durationMs = (value: unknown): number | undefined => {
+  const n = numberOrUndefined(value)
+  if (n === undefined || n <= 0) return undefined
+  for (const ms of [n, n * 1000]) if (ms <= MINIMAX_FUTURE_MS) return ms
+  return undefined
+}
+
+const windowEnd = (entry: any, endKey: string, remainsKey: string, now: number): number | undefined => {
+  const end = absoluteMs(entry?.[endKey], now)
+  if (end !== undefined) return end
+  const left = durationMs(entry?.[remainsKey])
+  return left === undefined ? undefined : now + left
+}
+
+const windowPercent = (entry: any, remainingKey: string, totalKey: string, usageKey: string): number | undefined => {
+  const remaining = numberOrUndefined(entry?.[remainingKey])
+  if (remaining !== undefined) return remaining >= 0 && remaining <= 100 ? 100 - remaining : undefined
+  // Legacy shape: `usage_count` is documented as usage but actually holds the
+  // remaining count, so used = (total - remaining) / total.
+  const total = numberOrUndefined(entry?.[totalKey])
+  const left = numberOrUndefined(entry?.[usageKey])
+  if (total === undefined || left === undefined || total <= 0 || left < 0 || left > total) return undefined
+  return ((total - left) / total) * 100
+}
+
+const minimaxLine = (
+  label: string,
+  percent: number | undefined,
+  endMs: number | undefined,
+  withDate: boolean,
+  warns: boolean,
+  now: number,
+): QuotaLine | undefined => {
+  if (percent === undefined) return undefined
+  const used = Math.round(percent)
+  return {
+    label,
+    short: `${MINIMAX_ICON} MM ${label} ${used}%`,
+    detail: `${label} 已用 ${used}%（剩余 ${Math.round(100 - percent)}%）· 重置 ${endMs === undefined ? "—" : resetText(endMs, withDate)}`,
+    percent,
+    // Only the weekly window raises warnings: M4 does not consume the 5-hour
+    // window, so a 5-hour figure must never alarm on its own.
+    low: warns && percent >= 80,
+    at: now,
+  }
+}
+
+/** Parses a `token_plan/remains` body into the 5-hour and weekly windows. */
+export const minimaxLines = (json: any, now: number): { five?: QuotaLine; week?: QuotaLine } => {
+  const base = json?.base_resp
+  if (base && typeof base === "object" && base.status_code !== undefined && String(base.status_code) !== "0")
+    throw new Error(`code ${base.status_code}`)
+  const list = Array.isArray(json?.model_remains) ? json.model_remains : []
+  // Never fall back to "the first entry": a video-only row would otherwise be
+  // reported as the M Plan quota.
+  const entry = list.find((item: any) => MINIMAX_MODELS.has(String(item?.model_name ?? "").toLowerCase()))
+  if (!entry) throw new Error("no general model_remains")
+  const five = minimaxLine(
+    "5h",
+    windowPercent(entry, "current_interval_remaining_percent", "current_interval_total_count", "current_interval_usage_count"),
+    windowEnd(entry, "end_time", "remains_time", now),
+    false,
+    false,
+    now,
+  )
+  const week = minimaxLine(
+    "周",
+    windowPercent(entry, "current_weekly_remaining_percent", "current_weekly_total_count", "current_weekly_usage_count"),
+    windowEnd(entry, "weekly_end_time", "weekly_remains_time", now),
+    true,
+    true,
+    now,
+  )
+  if (!five && !week) throw new Error("no usable window")
+  return { five, week }
+}
+
+/** DeepSeek balance + Zhipu Coding Plan windows + MiniMax M Plan windows. Each provider fails independently. */
 export async function fetchQuota(
   keys: ProviderKeys,
   options?: { readonly fetchImpl?: FetchLike; readonly now?: number },
@@ -356,6 +490,8 @@ export async function fetchQuota(
   let deepseek: QuotaLine | undefined
   let zhipuFive: QuotaLine | undefined
   let zhipuWeek: QuotaLine | undefined
+  let minimaxFive: QuotaLine | undefined
+  let minimaxWeek: QuotaLine | undefined
 
   if (keys.deepseek) {
     tasks.push(
@@ -390,17 +526,33 @@ export async function fetchQuota(
     )
   }
 
+  if (keys.minimax) {
+    tasks.push(
+      getJson(minimaxUrl(), keys.minimax, fetchImpl, { "Content-Type": "application/json" })
+        .then((json) => {
+          const lines = minimaxLines(json, now)
+          minimaxFive = lines.five
+          minimaxWeek = lines.week
+        })
+        .catch((error) => {
+          errors.push(`minimax: ${String(error?.message ?? error)}`)
+        }),
+    )
+  }
+
   await Promise.all(tasks)
-  return { deepseek, zhipuFive, zhipuWeek, at: now, errors }
+  return { deepseek, zhipuFive, zhipuWeek, minimaxFive, minimaxWeek, at: now, errors }
 }
 
 /** Merge a fresh quota response with the last good values (sticky per provider). */
 export function mergeQuota(previous: QuotaState | undefined, fresh: QuotaState): QuotaState {
-  const any = Boolean(fresh.deepseek || fresh.zhipuFive || fresh.zhipuWeek)
+  const any = Boolean(fresh.deepseek || fresh.zhipuFive || fresh.zhipuWeek || fresh.minimaxFive || fresh.minimaxWeek)
   return {
     deepseek: fresh.deepseek ?? previous?.deepseek,
     zhipuFive: fresh.zhipuFive ?? previous?.zhipuFive,
     zhipuWeek: fresh.zhipuWeek ?? previous?.zhipuWeek,
+    minimaxFive: fresh.minimaxFive ?? previous?.minimaxFive,
+    minimaxWeek: fresh.minimaxWeek ?? previous?.minimaxWeek,
     // A fully failed refresh must not make stale values look freshly updated.
     at: (any ? fresh.at : undefined) ?? previous?.at,
     errors: fresh.errors,

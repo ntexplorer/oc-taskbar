@@ -36,7 +36,7 @@ OpenCode V2 把工作搬进了真后台任务：界面可能看起来静止，�
 | **人类可读标签** | 命令按语义归类并配 emoji（`🧪 运行测试`、`🔨 构建项目`、`📦 安装依赖`、`💾 提交`……），子代理标题保持原样。 |
 | **跨 location** | 按 `location` 逐桶对账，其他项目目录、worktree 的 shell 也会出现，不再只盯默认桶。 |
 | **完成残影** | 任务结束后显示 `✅ … · 完成了` 30 秒；resume 的会话不会出现重复行。 |
-| **用量状态栏** | Context 占用、本会话金额/token、今日金额/token、DeepSeek 余额、GLM 5 小时/周窗口、git 分支与改动统计。 |
+| **用量状态栏** | Context 占用、本会话金额/token、今日金额/token、DeepSeek 余额、GLM 5 小时/周窗口、MiniMax M Plan 周/5 小时窗口、git 分支与改动统计。 |
 | **语种自适应** | 根会话标题是 CJK 时用中文界面，否则英文；`OC_TASKBAR_LANG` 可强制。 |
 | **双语文档** | 本文件为中文完整版；英文默认版见 [README.md](README.md)。 |
 
@@ -113,10 +113,12 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 - **🧠 Context**：当前会话最近一条 assistant message 的已用 / 上限 / 百分比；≥80% 变黄，≥95% 变红。
 - **💬 本会话**：家族 token 汇总与 `session.cost`；`🤖` 只统计**当前运行中**的子代理（token/金额仍累计）。
 - **📅 今日**：本地 00:00 起的 `session.stats`，覆盖**本机全部项目/会话**（含子代理）；每 60 秒刷新，跨午夜归零。
-- **配额**：DeepSeek 余额（`💠 DS ¥…`）与 GLM Coding Plan 的 5 小时 / 周窗口百分比。
+- **配额**：DeepSeek 余额（`💠 DS ¥…`）、GLM Coding Plan 的 5 小时 / 周窗口百分比，以及 MiniMax M Plan 窗口（`🚀 MM 周 N%`）。百分比口径是**已用**；`/quota` 同时给出已用、剩余与重置时间。MiniMax 的 5 小时窗口在侧栏与 `/quota` 中都只在该窗口确实被消耗过之后才出现——M4 只消耗周额度。
 - **⎇ Git**：当前分支、改动文件数、增删行数。
 
 中文界面默认人民币（`≈¥`），英文界面默认 USD。汇率实时获取（jsDelivr `@fawazahmed0/currency-api`），每 6 小时刷新，跨重启缓存，失败回退上次好值、再回退 `7.2`；`OC_TASKBAR_USD_CNY` 可强制覆盖。`/quota` 始终保留 `($…)` 原值并显示当前汇率。
+
+M Plan 是订阅制：本会话 / 今日 / 本月金额里的 MiniMax 部分是按量价折算的等值，不是额外支出。总额保持不变，`/quota` 会把这一部分标注为「订阅内」。
 
 ### 通知
 
@@ -126,7 +128,7 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 
 ### Footer 兜底
 
-侧栏隐藏时，composer 底部只显示最紧凑的信息：`🏃1 +2✅`（在跑 + 刚完成）、`🎫1`（未确认），以及真正告急时的低配额提示（DeepSeek 余额低显示 `💠`，GLM 5h 用量高显示 `⚡N%`）。
+侧栏隐藏时，composer 底部只显示最紧凑的信息：`🏃1 +2✅`（在跑 + 刚完成）、`🎫1`（未确认），以及真正告急时的低配额提示（DeepSeek 余额低显示 `💠`，GLM 5h 用量高显示 `⚡N%`，MiniMax 周窗口已用 ≥80% 显示 `🚀N%`）。每个告急的窗口各自显示，不再互相遮蔽。
 
 ## 配置
 
@@ -135,8 +137,11 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 | `OC_TASKBAR_LANG` | 自动 | `zh` 或 `en`；否则根据根会话标题推断。 |
 | `OC_TASKBAR_USD_CNY` | 实时汇率 | 固定 USD→CNY 汇率；离线或测试时有用。 |
 | `OC_TASKBAR_PROBE` | 未设置 | 把诊断行追加到该文件（未设置时零 IO）。 |
+| `OC_TASKBAR_MINIMAX_URL` | 官方 CN 端点 | 覆盖 MiniMax 配额端点；只接受 https，http 会被忽略。 |
 
-凭证优先取 OpenCode credential store 中 active 的 provider 条目，缺失时回退环境变量：DeepSeek `DEEPSEEK_API_KEY`；智谱 `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`。密钥只在内存中用于请求，不写日志。配额请求 8 秒超时、5 分钟缓存；单个 provider 失败保留上一次好值。
+凭证优先取 OpenCode credential store 中 active 的 provider 条目，缺失时回退环境变量：DeepSeek `DEEPSEEK_API_KEY`；智谱 `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`；MiniMax `MINIMAX_API_KEY`。MiniMax 会在 active 的按量条目之前优先选套餐条目（`…coding-plan` / `…token-plan`）——配额端点只接受订阅 Key。密钥只在内存中用于请求，不写日志。配额请求 8 秒超时、5 分钟缓存；单个 provider 失败保留上一次好值。
+
+配额密钥只会发往三个域名：`api.deepseek.com`、`open.bigmodel.cn` 与 `www.minimax.cn`（或 `OC_TASKBAR_MINIMAX_URL` 指定的域名）。MiniMax 请求额外带 `Content-Type: application/json`，除此之外不发送任何内容。
 
 ## 工作原理
 
