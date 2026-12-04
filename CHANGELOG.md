@@ -6,11 +6,22 @@ Historical note: the `v0.1`–`v1.1.2` milestones predate consistent `package.js
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-04
+
 ### Added
-- Unit tests for `statusline.ts` (`test/statusline.test.mjs`, built on `node:test`, no dependencies) and an `npm test` script.
+- MiniMax M Plan quota: the sidebar shows the weekly window (`🚀 MM 周 N%`); the 5-hour window appears — in the sidebar and in `/quota` alike — only once that window has actually been used, because M4 spends the weekly window only. `/quota` lists used/remaining percentages and reset times, marks the MiniMax share of today's and this month's spend as included in the plan, and adds an M Plan note. Totals are unchanged.
+- Footer low-quota warning for the MiniMax weekly window (`🚀N%` at ≥80% used).
+- `OC_TASKBAR_MINIMAX_URL` overrides the MiniMax quota endpoint (https only; plain HTTP is ignored). The default is the official CN endpoint `https://www.minimax.cn/v1/token_plan/remains`.
+- Unit tests for `statusline.ts` (`test/statusline.test.mjs`, built on `node:test`, no dependencies) and an `npm test` script; 89 tests.
+
+### Fixed
+- A GLM window whose `percentage` was missing or non-numeric showed `0%`, which made an exhausted window look untouched. Such a window is now dropped, the last good value is kept, and the error reads `zhipu: percent missing` instead of `no CREDIT_LIMIT`. Numeric strings still parse, and a real `0` still shows `0%`.
+- The GLM weekly row no longer disappears when the 5-hour window is missing.
+- The footer now shows every low-quota warning instead of only the first one.
 
 ### Documentation
 - Verified against opencode 2.4.1: a source comparison with 2.3.0 found no breaking changes for the plugin, and the baseline (bundle check, unit tests, headless probe) passes. A short real-TUI check on 2.4.1 (sidebar, footer line, tab switching, task completion) passed as well. Plugin code is unchanged.
+- Both READMEs document the MiniMax credential lookup (a plan credential wins over an active pay-as-you-go entry), the three hosts quota keys are sent to, and `OC_TASKBAR_MINIMAX_URL`.
 
 ## [1.6.3] - 2026-11-14
 

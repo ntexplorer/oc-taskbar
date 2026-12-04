@@ -96,17 +96,36 @@ describe("daily stats and git", () => {
 })
 
 describe("quota merge and age", () => {
-  const previous = { deepseek: { label: "ds" }, zhipuFive: undefined, zhipuWeek: { label: "wk" }, at: 1000, errors: [] }
-  const failed = { deepseek: undefined, zhipuFive: undefined, zhipuWeek: undefined, at: 3000, errors: ["e"] }
-  eq("mergeQuota keeps the last good value per provider", s.mergeQuota(previous, { deepseek: undefined, zhipuFive: { label: "5h" }, zhipuWeek: undefined, at: 2000, errors: ["x"] }), {
+  const previous = {
+    deepseek: { label: "ds" },
+    zhipuFive: undefined,
+    zhipuWeek: { label: "wk" },
+    minimaxFive: undefined,
+    minimaxWeek: { label: "mmwk" },
+    at: 1000,
+    errors: [],
+  }
+  const failed = {
+    deepseek: undefined,
+    zhipuFive: undefined,
+    zhipuWeek: undefined,
+    minimaxFive: undefined,
+    minimaxWeek: undefined,
+    at: 3000,
+    errors: ["e"],
+  }
+  eq("mergeQuota keeps the last good value per provider", s.mergeQuota(previous, { deepseek: undefined, zhipuFive: { label: "5h" }, zhipuWeek: undefined, minimaxFive: { label: "mm5h" }, minimaxWeek: undefined, at: 2000, errors: ["x"] }), {
     deepseek: { label: "ds" },
     zhipuFive: { label: "5h" },
     zhipuWeek: { label: "wk" },
+    minimaxFive: { label: "mm5h" },
+    minimaxWeek: { label: "mmwk" },
     at: 2000,
     errors: ["x"],
   })
   eq("a fully failed refresh does not look fresh", s.mergeQuota(previous, failed).at, 1000)
   eq("no previous value to fall back on", s.mergeQuota(undefined, failed).at, undefined)
+  eq("a MiniMax-only refresh counts as fresh", s.mergeQuota(previous, { ...failed, minimaxWeek: { label: "w" }, at: 4000 }).at, 4000)
 
   const now = 1_000_000_000
   eq("ageText seconds", s.ageText(now - 5_000, now), "5s")
@@ -116,7 +135,16 @@ describe("quota merge and age", () => {
   eq("ageText of a future time", s.ageText(now + 5_000, now), "0s")
 })
 
-const ENV_NAMES = ["DEEPSEEK_API_KEY", "ZAI_API_KEY", "BIGMODEL_API_KEY", "ZHIPU_API_KEY", "ZHIPUAI_API_KEY", "GLM_API_KEY"]
+const ENV_NAMES = [
+  "DEEPSEEK_API_KEY",
+  "ZAI_API_KEY",
+  "BIGMODEL_API_KEY",
+  "ZHIPU_API_KEY",
+  "ZHIPUAI_API_KEY",
+  "GLM_API_KEY",
+  "MINIMAX_API_KEY",
+  "OC_TASKBAR_MINIMAX_URL",
+]
 
 // Runs `run` with only the given provider keys in the environment, restoring it afterwards.
 async function withEnv(values, run) {
@@ -179,7 +207,7 @@ describe("provider keys", () => {
 
   it("reads the environment when there is no client", () =>
     withEnv({ DEEPSEEK_API_KEY: "d", BIGMODEL_API_KEY: "b" }, async () => {
-      assert.deepEqual(await s.readProviderKeys(undefined), { deepseek: "d", zhipu: "b" })
+      assert.deepEqual(await s.readProviderKeys(undefined), { deepseek: "d", zhipu: "b", minimax: undefined })
     }))
 
   it("reads the environment when listing credentials fails", () =>
@@ -191,6 +219,45 @@ describe("provider keys", () => {
   it("uses the first environment variable that is set", () =>
     withEnv({ ZAI_API_KEY: "first", GLM_API_KEY: "second" }, async () => {
       assert.equal((await s.readProviderKeys(undefined)).zhipu, "first")
+    }))
+
+  it("prefers a MiniMax plan credential over an active pay-as-you-go one", () =>
+    withEnv({}, async () => {
+      const keys = await s.readProviderKeys(
+        credentials([
+          { integrationID: "minimax", active: true, value: { type: "key", key: "payg" } },
+          { integrationID: "minimax-cn-coding-plan", value: { type: "key", key: "plan" } },
+        ]),
+      )
+      assert.equal(keys.minimax, "plan")
+    }))
+
+  it("uses a single MiniMax entry and never one that is not a key", () =>
+    withEnv({}, async () => {
+      const single = await s.readProviderKeys(credentials([{ integrationID: "minimax-cn-coding-plan", value: { type: "key", key: "plan" } }]))
+      assert.equal(single.minimax, "plan")
+      const oauth = await s.readProviderKeys(credentials([{ integrationID: "minimax-cn-coding-plan", active: true, value: { type: "oauth" } }]))
+      assert.equal(oauth.minimax, undefined)
+    }))
+
+  it("falls back to MINIMAX_API_KEY", () =>
+    withEnv({ MINIMAX_API_KEY: "from-env" }, async () => {
+      assert.equal((await s.readProviderKeys(undefined)).minimax, "from-env")
+    }))
+
+  it("leaves DeepSeek and Zhipu priority untouched", () =>
+    withEnv({}, async () => {
+      const keys = await s.readProviderKeys(
+        credentials([
+          { integrationID: "minimax-cn-coding-plan", active: true, value: { type: "key", key: "plan" } },
+          { integrationID: "deepseek", value: { type: "key", key: "d1" } },
+          { integrationID: "deepseek-eu", active: true, value: { type: "key", key: "d2" } },
+          { integrationID: "zai", value: { type: "key", key: "z1" } },
+          { integrationID: "zhipu-2", active: true, value: { type: "key", key: "z2" } },
+        ]),
+      )
+      assert.equal(keys.deepseek, "d2")
+      assert.equal(keys.zhipu, "z2")
     }))
 })
 
@@ -332,6 +399,8 @@ describe("quota", () => {
       deepseek: undefined,
       zhipuFive: undefined,
       zhipuWeek: undefined,
+      minimaxFive: undefined,
+      minimaxWeek: undefined,
       at: 7,
       errors: [],
     })
@@ -360,4 +429,187 @@ describe("quota", () => {
     assert.equal(state.zhipuFive?.short, "⚡ GLM 5h 0%")
     assert.equal(state.errors.length, 0)
   })
+})
+
+const MINIMAX = "https://www.minimax.cn/v1/token_plan/remains"
+// Close to the real M Plan response: percentages are *remaining*, `*_time` fields
+// are epoch milliseconds, `remains_time` / `weekly_remains_time` are remaining
+// durations in milliseconds, and the count fields are 0 (M Plan is percent-based).
+const NOW = 1796374600000
+const remains = (overrides = {}) => ({
+  base_resp: { status_code: 0, status_msg: "success" },
+  model_remains: [
+    {
+      model_name: "general",
+      start_time: 1796374599451,
+      end_time: 1796392599451,
+      remains_time: 17999994,
+      current_interval_total_count: 0,
+      current_interval_usage_count: 0,
+      current_interval_status: 1,
+      current_interval_remaining_percent: 100,
+      current_weekly_total_count: 0,
+      current_weekly_usage_count: 0,
+      weekly_start_time: 1796372093736,
+      weekly_end_time: 1796976893736,
+      weekly_remains_time: 602294279,
+      current_weekly_status: 1,
+      current_weekly_remaining_percent: 95,
+      ...overrides,
+    },
+  ],
+})
+
+describe("MiniMax M Plan quota", () => {
+  it("turns remaining percentages into used percentages", async () => {
+    const fetch = fakeFetch({ [MINIMAX]: ok(remains()) })
+    const state = await s.fetchQuota({ minimax: "k-m" }, { fetchImpl: fetch.impl, now: NOW })
+    assert.equal(state.minimaxFive?.short, "🚀 MM 5h 0%")
+    assert.equal(state.minimaxFive?.percent, 0)
+    assert.equal(state.minimaxWeek?.short, "🚀 MM 周 5%")
+    assert.equal(state.minimaxWeek?.percent, 5)
+    assert.equal(state.minimaxWeek?.at, NOW)
+    assert.ok(state.minimaxWeek?.detail.includes("周 已用 5%（剩余 95%）"))
+    assert.ok(state.minimaxWeek?.detail.includes("重置"))
+    assert.ok(!state.minimaxWeek?.detail.endsWith("—"))
+    assert.equal(state.errors.length, 0)
+    assert.equal(fetch.calls.length, 1)
+    assert.equal(fetch.calls[0].init.headers.Authorization, "Bearer k-m")
+    assert.equal(fetch.calls[0].init.headers["Content-Type"], "application/json")
+  })
+
+  it("raises the warning from the weekly window only", async () => {
+    const state = await s.fetchQuota(
+      { minimax: "k" },
+      { fetchImpl: fakeFetch({ [MINIMAX]: ok(remains({ current_interval_remaining_percent: 0, current_weekly_remaining_percent: 15 })) }).impl, now: NOW },
+    )
+    assert.equal(state.minimaxFive?.percent, 100)
+    assert.equal(state.minimaxFive?.low, false)
+    assert.equal(state.minimaxWeek?.percent, 85)
+    assert.equal(state.minimaxWeek?.low, true)
+  })
+
+  it("falls back to the legacy count fields when no percentage is present", async () => {
+    const payload = remains({
+      current_interval_remaining_percent: undefined,
+      current_weekly_remaining_percent: undefined,
+      current_interval_total_count: 200,
+      current_interval_usage_count: 50,
+      current_weekly_total_count: 1000,
+      current_weekly_usage_count: 250,
+    })
+    const state = await s.fetchQuota({ minimax: "k" }, { fetchImpl: fakeFetch({ [MINIMAX]: ok(payload) }).impl, now: NOW })
+    assert.equal(state.minimaxFive?.percent, 75)
+    assert.equal(state.minimaxWeek?.percent, 75)
+  })
+
+  it("refuses a zero total and an out-of-range percentage", async () => {
+    const zero = remains({ current_interval_remaining_percent: undefined, current_weekly_remaining_percent: undefined })
+    const state = await s.fetchQuota({ minimax: "k" }, { fetchImpl: fakeFetch({ [MINIMAX]: ok(zero) }).impl, now: NOW })
+    assert.equal(state.minimaxFive, undefined)
+    assert.equal(state.minimaxWeek, undefined)
+    assert.deepEqual(state.errors, ["minimax: no usable window"])
+    const wild = remains({ current_interval_remaining_percent: 150, current_weekly_remaining_percent: -5 })
+    const other = await s.fetchQuota({ minimax: "k" }, { fetchImpl: fakeFetch({ [MINIMAX]: ok(wild) }).impl, now: NOW })
+    assert.deepEqual(other.errors, ["minimax: no usable window"])
+  })
+
+  it("reports a non-zero base_resp status as a failure", async () => {
+    const state = await s.fetchQuota({ minimax: "k" }, { fetchImpl: fakeFetch({ [MINIMAX]: ok({ base_resp: { status_code: 1004, status_msg: "cookie is missing" } }) }).impl, now: NOW })
+    assert.equal(state.minimaxWeek, undefined)
+    assert.deepEqual(state.errors, ["minimax: code 1004"])
+  })
+
+  it("accepts a string status code and a body without base_resp", () => {
+    const stringCode = s.minimaxLines({ ...remains(), base_resp: { status_code: "0" } }, NOW)
+    assert.equal(stringCode.week?.percent, 5)
+    const { base_resp: _ignored, ...bare } = remains()
+    assert.equal(s.minimaxLines(bare, NOW).week?.percent, 5)
+  })
+
+  it("never reports a non-general model row", () => {
+    assert.throws(
+      () => s.minimaxLines({ model_remains: [{ model_name: "video", current_weekly_remaining_percent: 10 }] }, NOW),
+      /no general model_remains/,
+    )
+    const general = s.minimaxLines({ model_remains: [{ model_name: "General", current_weekly_remaining_percent: 10 }] }, NOW)
+    assert.equal(general.week?.percent, 90)
+  })
+
+  it("accepts second-based timestamps and durations", () => {
+    const lines = s.minimaxLines(
+      {
+        model_remains: [
+          {
+            model_name: "general",
+            current_interval_remaining_percent: 50,
+            current_weekly_remaining_percent: 50,
+            end_time: Math.floor((NOW + 3_600_000) / 1000),
+            weekly_end_time: Math.floor((NOW + 86_400_000) / 1000),
+            remains_time: 3_600,
+            weekly_remains_time: 86_400,
+          },
+        ],
+      },
+      NOW,
+    )
+    assert.ok(!lines.five?.detail.endsWith("—"))
+    assert.ok(!lines.week?.detail.endsWith("—"))
+  })
+
+  it("falls back to the remaining duration when the end time is missing", () => {
+    const lines = s.minimaxLines(
+      {
+        model_remains: [
+          {
+            model_name: "general",
+            current_interval_remaining_percent: 50,
+            current_weekly_remaining_percent: 50,
+            remains_time: 3_600_000,
+            weekly_remains_time: 86_400_000,
+          },
+        ],
+      },
+      NOW,
+    )
+    assert.ok(!lines.five?.detail.endsWith("—"))
+    assert.ok(!lines.week?.detail.endsWith("—"))
+  })
+
+  it("shows an unknown reset time instead of a bogus date", () => {
+    const lines = s.minimaxLines(
+      { model_remains: [{ model_name: "general", current_interval_remaining_percent: 50, current_weekly_remaining_percent: 50, end_time: 5, weekly_end_time: "not a date" }] },
+      NOW,
+    )
+    assert.ok(lines.five?.detail.endsWith("重置 —"))
+    assert.ok(lines.week?.detail.endsWith("重置 —"))
+  })
+
+  it("lets MiniMax fail on its own", async () => {
+    const state = await s.fetchQuota(
+      { deepseek: "k-d", minimax: "k-m" },
+      {
+        fetchImpl: fakeFetch({ [DEEPSEEK]: ok({ balance_infos: [{ currency: "CNY", total_balance: "30" }] }), [MINIMAX]: fail(401) }).impl,
+        now: NOW,
+      },
+    )
+    assert.equal(state.deepseek?.short, "💠 DS ¥30.00")
+    assert.equal(state.minimaxWeek, undefined)
+    assert.deepEqual(state.errors, ["minimax: HTTP 401"])
+  })
+})
+
+describe("MiniMax endpoint", () => {
+  eq("defaults to the official CN endpoint", s.minimaxUrl({}), MINIMAX)
+  eq("accepts an https override", s.minimaxUrl({ OC_TASKBAR_MINIMAX_URL: "https://www.minimax.io/v1/token_plan/remains" }), "https://www.minimax.io/v1/token_plan/remains")
+  eq("refuses a plain-http override", s.minimaxUrl({ OC_TASKBAR_MINIMAX_URL: "http://example.invalid/steal" }), MINIMAX)
+  eq("ignores an unparseable override", s.minimaxUrl({ OC_TASKBAR_MINIMAX_URL: "not a url" }), MINIMAX)
+
+  it("requests the override", () =>
+    withEnv({ OC_TASKBAR_MINIMAX_URL: "https://www.minimax.io/v1/token_plan/remains" }, async () => {
+      const fetch = fakeFetch({ "https://www.minimax.io/v1/token_plan/remains": ok(remains()) })
+      const state = await s.fetchQuota({ minimax: "k" }, { fetchImpl: fetch.impl, now: NOW })
+      assert.equal(state.minimaxWeek?.percent, 5)
+      assert.equal(fetch.calls[0].url, "https://www.minimax.io/v1/token_plan/remains")
+    }))
 })

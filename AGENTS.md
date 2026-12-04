@@ -33,6 +33,8 @@
 19. **USD/CNY 显示汇率**（2026-11-14 实测）：`session.stats` 的 cost 始终是 provider 目录的 USD。显示层用 `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json` 的 `usd.cny`（带 date，国内可达）；装载时拉取、每 6 小时刷新，storage `fx` 缓存跨重启，失败回退 7.2，`OC_TASKBAR_USD_CNY` 可强制覆盖。中文界面默认 CNY（`≈¥`），英文 USD；`/quota` 同时保留 `($…)` 原值并显示汇率与更新时间。备用源：`latest.currency-api.pages.dev`、`open.er-api.com`（实测均可用，未接入，主源失败时回退缓存/常量）。
 [历史内容已脱敏]
 
+[历史内容已脱敏]
+
 ## 技术进度（v0.1 原型，四步）
 
 [历史内容已脱敏]
@@ -56,6 +58,8 @@
 
 12. **v1.6.3 发布工程（2026-11-14 已发布 ✅ / ✅ 30s 残影 2026-11-25 用户概括确认）**：①完成残影 `RETAIN_MS` 60s→30s（shell/subagent/root/terminal 统一；历史 v1.0 记录保留 60s 不改写）；②README 改为英文默认 + `README.zh-CN.md` 完整中文版 + 语言切换；③新增 `assets/banner.svg` / `assets/banner.zh-CN.svg`、`CHANGELOG.md`（v0.1–v1.6.3）；④`package.json` 1.6.3 + repository/homepage/bugs/keywords（仍无 main/exports）；⑤GitHub 仓库补 description/topics；⑥全量 annotated tag `v0.1`–`v1.6.3` + GitHub Releases（旧版本标 Historical；v0.1–v1.0.1 的 package.json 当时为 0.0.1、v1.1.2 为 1.1.1，已在 CHANGELOG 说明）；⑦Issue #1 评论并关闭；⑧Social preview 上传（1280×640，`og:image` 已核对）并修复 banner 右侧状态点与「3 running」重叠；README 图片 URL 加 `?v=2` 绕过 Camo 缓存。验证：esbuild、statusline 单测、无头探针；SVG 用 sharp-cli 渲染检查；30s 残影 2026-11-25 经用户概括性反馈确认 ✓（未单独计时）。坑：SVG 右对齐文字（`text-anchor="end"`）的包围盒会与右侧状态点重叠，状态已由行文本表达，直接删点；GitHub README 图片有 Camo 缓存，改图后加 `?v=N`。
 [历史内容已脱敏]
+
+14. **v1.7.0 MiniMax M Plan 显示适配（2026-12-04 实现；尚未提交/发版）**：①`statusline.ts`：`ProviderKeys.minimax`（`pickPlan`：先过滤「能取出 key 的条目」再排序，套餐条目 `coding-plan|token-plan` > active > 唯一；`value.type === "key"` 不放宽；DeepSeek/智谱的 `pick` 优先级零改动并有回归用例）、env 回退仅 `MINIMAX_API_KEY`、`minimaxUrl()`（默认官方 CN 端点，`OC_TASKBAR_MINIMAX_URL` 覆盖且强制 https）、`minimaxLines()`（`base_resp.status_code` 容忍缺失与字符串 `"0"`；`model_name` 白名单只有 `general`，**无「首条」兜底**；百分比须落在 0–100，计数回退要求 `total > 0`；时间按毫秒优先、秒级回落并带合理性窗口，判不出时显示「重置 —」）、`QuotaState.minimaxFive/minimaxWeek`（5h 行 `low` 恒为 false，告警只由周窗口驱动）、`fetchQuota` 第三个任务（单跳 8s，与现有 provider 一致）、`mergeQuota` 纳入新字段。②`tui.tsx`：侧栏配额块改为三个独立 `<Show>`（DS / GLM 5h+周 / MM），GLM 周行不再嵌在 5h 条件里（既有缺陷一并修）；MM 侧栏 `🚀 MM 周 N%`，5h 只在**已用 > 0** 时追加——**`/quota` 用同一口径**（2026-12-04 用户追加决定：界面最干净，代价是看不到「窗口存在但没用过」）；`/quota` 打印周（及用过的 5h）的已用/剩余/重置、今日分摊加 `MiniMax …（订阅内）`、本月行加「含 M Plan 订阅内 …」、附 M Plan 说明行；footer 改为收集**全部** low（DS / GLM 5h / MM 周 → `🚀N%`），不再是 else-if 链；`/statusline` 配额项描述与 `noQuota` 文案补 MiniMax；探针行加 `mm=ok|-` 与 `mmHost=`。③顺带修 `zhipuPercent`（缺失/非数值不再显示 0%，改抛 `zhipu: percent missing`，与 `no CREDIT_LIMIT` 区分；数字字符串可解析、`0` 仍显示 0%）。④单测 89 项（+24；含 3 处整对象断言与 `ENV_NAMES` 同步），esbuild 73.7 kb / 0 错误。⑤文档：两份 README（凭证查找、密钥发往的三个域名、`OC_TASKBAR_MINIMAX_URL`）、CHANGELOG `[1.7.0]`、`package.json` 1.7.0。⑥待办：robocopy + 重启 TUI + 真实终端目测（验收预期见本次收工快照）；**推送 tag / GitHub Release 前需再向用户确认一次**。
 
 ## 约束
 

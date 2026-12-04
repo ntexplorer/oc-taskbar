@@ -36,7 +36,7 @@ OpenCode V2 moved work into real background tasks. The UI can look idle while su
 | **Readable labels** | Commands are classified into semantic labels with emoji (`🧪 Running tests`, `🔨 Building`, `📦 Installing`, `💾 Committing`, …). Subagent titles are shown as written. |
 | **Cross-location** | Shells are reconciled per `location`, so other project directories and worktrees are included — not just the default bucket. |
 | **Completion trail** | `✅ … · done` for 30 seconds after a task ends. A resumed session does not produce duplicate rows. |
-| **Usage statusline** | Context usage, session cost/tokens, today's cost/tokens, DeepSeek balance, GLM 5-hour/weekly windows, and git branch/file stats. |
+| **Usage statusline** | Context usage, session cost/tokens, today's cost/tokens, DeepSeek balance, GLM 5-hour/weekly windows, MiniMax M Plan weekly/5-hour windows, and git branch/file stats. |
 | **Automatic language** | Chinese UI for CJK root-session titles, English otherwise; override with `OC_TASKBAR_LANG`. |
 | **Bilingual docs** | This README in English; full Chinese version at [README.zh-CN.md](README.zh-CN.md). |
 
@@ -113,10 +113,12 @@ When a subagent goes idle, opencode delivers its report to the parent and delete
 - **🧠 Context** — context used / limit / percent from the latest assistant message; yellow at ≥80%, red at ≥95%.
 - **💬 Session** — family token total and `session.cost`; the `🤖` suffix counts **currently running** child sessions only (tokens/cost remain cumulative).
 - **📅 Today** — `session.stats` since local midnight, across **all projects and sessions** on this machine, including subagents; refreshed every 60 seconds and resets at midnight.
-- **Quota** — DeepSeek balance (`💠 DS ¥…`) and GLM Coding Plan 5-hour/weekly windows.
+- **Quota** — DeepSeek balance (`💠 DS ¥…`), GLM Coding Plan 5-hour/weekly windows, and MiniMax M Plan windows (`🚀 MM 周 N%`). Percentages are **used**; `/quota` shows used and remaining plus the reset time. The MiniMax 5-hour window appears in both the sidebar and `/quota` only once something has actually used it, because M4 consumes the weekly window only.
 - **⎇ Git** — branch, changed files, insertions/deletions.
 
 Amounts are **CNY by default in the Chinese UI** (`≈¥`), USD in the English UI. The USD/CNY rate is fetched live (jsDelivr `@fawazahmed0/currency-api`), refreshed every 6 hours, cached across restarts, and falls back to the last good rate and then `7.2`. Set `OC_TASKBAR_USD_CNY` to override. `/quota` always shows the original USD value and the current rate.
+
+M Plan is a subscription: the MiniMax share of the session/today/month figures is a catalog-price equivalent, not extra spend. Totals are unchanged, and `/quota` labels that share as included in the plan.
 
 ### Notifications
 
@@ -126,7 +128,7 @@ Advanced: notification channels respect the plugin storage flags `notify` and `n
 
 ### Footer fallback
 
-When the sidebar is hidden, the composer footer shows only the compact essentials: `🏃1 +2✅` (running + recently finished), `🎫1` (stuck reports), and a low-quota warning (`💠` for low DeepSeek balance, `⚡N%` for high GLM 5-hour usage).
+When the sidebar is hidden, the composer footer shows only the compact essentials: `🏃1 +2✅` (running + recently finished), `🎫1` (stuck reports), and a low-quota warning (`💠` for low DeepSeek balance, `⚡N%` for high GLM 5-hour usage, `🚀N%` for a MiniMax weekly window that is ≥80% used). Every low window gets its own badge.
 
 ## Configuration
 
@@ -135,8 +137,11 @@ When the sidebar is hidden, the composer footer shows only the compact essential
 | `OC_TASKBAR_LANG` | auto | `zh` or `en`; otherwise inferred from the root-session title. |
 | `OC_TASKBAR_USD_CNY` | live rate | Fixed USD→CNY rate; useful offline or for testing. |
 | `OC_TASKBAR_PROBE` | unset | Append diagnostic lines to this file (zero I/O when unset). |
+| `OC_TASKBAR_MINIMAX_URL` | official CN endpoint | Override the MiniMax quota endpoint; https only, plain HTTP is ignored. |
 
-Credential lookup prefers the active OpenCode credential-store entry, then environment variables: DeepSeek `DEEPSEEK_API_KEY`; Zhipu `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`. Keys are used in memory only and are never logged. Quota requests time out after 8 seconds and are cached for 5 minutes; a failed provider keeps its last good value.
+Credential lookup prefers the active OpenCode credential-store entry, then environment variables: DeepSeek `DEEPSEEK_API_KEY`; Zhipu `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`; MiniMax `MINIMAX_API_KEY`. For MiniMax a plan credential (`…coding-plan` / `…token-plan`) wins over an active pay-as-you-go entry, because the quota endpoint only accepts subscription keys. Keys are used in memory only and are never logged. Quota requests time out after 8 seconds and are cached for 5 minutes; a failed provider keeps its last good value.
+
+Quota keys are sent to exactly three hosts: `api.deepseek.com`, `open.bigmodel.cn` and `www.minimax.cn` (or the host of `OC_TASKBAR_MINIMAX_URL`). MiniMax quota requests add `Content-Type: application/json`; nothing else is sent.
 
 ## How it works
 
