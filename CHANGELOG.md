@@ -6,6 +6,8 @@ Historical note: the `v0.1`–`v1.1.2` milestones predate consistent `package.js
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-11
+
 ### Added
 - Providers whose subscription has expired or been cancelled — or whose key is rejected — are no longer shown in the sidebar, the footer or `/quota`. Each provider now carries a status (`ok`, `none`, `gone`, `error`) and only a definitive answer hides it: HTTP 401/403; MiniMax `2062` / `1016` / `1003` / `1004` / `2049`; Zhipu `401` / `1000` / `1001` / `1003` / `1005` / `1309` or a response without plan windows. Transient failures (timeout, 5xx, unknown error code) still keep the last good value, and a hidden provider returns by itself at the next refresh (5 minutes, or `/quota`). DeepSeek is a balance, not a subscription, so it is hidden only when its key is rejected.
 - `OC_TASKBAR_HIDE=deepseek,zhipu,minimax` hides providers by hand (aliases: `ds`, `glm`, `zai`, `bigmodel`, `mm`).
@@ -147,7 +149,8 @@ Historical note: the `v0.1`–`v1.1.2` milestones predate consistent `package.js
 - Initial prototype: claim `sidebar.content` and render a task badge.
 - API notes covering the TUI plugin slot system, built-in feature plugins and data sources.
 
-[unreleased]: https://github.com/ntexplorer/oc-taskbar/compare/v1.7.0...HEAD
+[unreleased]: https://github.com/ntexplorer/oc-taskbar/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/ntexplorer/oc-taskbar/releases/tag/v1.8.0
 [1.7.0]: https://github.com/ntexplorer/oc-taskbar/releases/tag/v1.7.0
 [1.6.3]: https://github.com/ntexplorer/oc-taskbar/releases/tag/v1.6.3
 [1.6.2]: https://github.com/ntexplorer/oc-taskbar/releases/tag/v1.6.2
