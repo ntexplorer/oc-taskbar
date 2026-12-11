@@ -37,6 +37,8 @@
 
 [历史内容已脱敏]
 
+[历史内容已脱敏]
+
 ## 技术进度（v0.1 原型，四步）
 
 [历史内容已脱敏]
@@ -59,6 +61,8 @@
 11. **v1.6.0 通知降噪 + 人民币显示（2026-11-14 实现 ✅ 代码 / 验收已关闭〔2026-11-25 随 ①–⑫；概括性关闭，部分项为暂视为通过，依据见接续指引〕）**：用户实测 3 个子代理每个弹 3 次通知、气泡排队 5 分钟才看到——根因是 v1.5.0/v1.5.1 连续 3 次 robocopy 热重载留下 3 个 store，且 `notification: always` + `subagent_done` 与内置通知重复。改动：①`queueNotify` 合并 2 秒窗口，按 kind 汇总成一条「✅ N 个子代理完成了」；②统一 `notification: {when:"blurred"}`（聚焦只看残影/footer）；③子代理/根会话 `sound:false`（内置已发声），shell/terminal 每波最多一声 `done`；④`globalThis.__ocTaskbarInstance` 代数守卫，旧实例不再 `remember/settleJob/syncJobs/queueNotify`；⑤`statusline.ts` 新增 `currencyFor` + `formatMoney`，中文默认 CNY、`≈` 标记；⑥`refreshFx` 拉 jsDelivr 汇率（6h TTL、5s 超时、storage `fx` 缓存、失败回退 7.2、`OC_TASKBAR_USD_CNY` 覆盖），侧栏与 `/quota` 改用 `money`/`moneyBoth`，`/quota` 加汇率行。esbuild 通过；汇率实测 6.671（2026-11-13）；验收项见接续指引。**v1.6.1 修复**：`money` 挂在 store 顶层，`StatusCard` 却把它当 `props.tasks.status` 的字段读（`s.money`），干净启动也崩 `s.money is not a function`；改为局部 `const money = (usd) => typeof props.tasks.money === "function" ? props.tasks.money(usd) : formatMoney(usd, "USD")`，旧代际 store 回退 USD。教训：给 store 加方法后，组件里先看 `s` 到底是 store 还是某个子对象。**v1.6.2**：`本会话` 的 `🤖` 从「累计家族子会话数」改为只统计 `data.session.status(...) === "running"` 的子代理（完成即归零；tokens/cost 仍累计）；`/statusline` 对话框改用本地 `draft` + `await setPref`，修复连续切换时 `✅/⬜` 与侧栏不一致；DeepSeek 配额 `short` 加 `DS`（`💠 DS ¥…`）。
 
 12. **v1.6.3 发布工程（2026-11-14 已发布 ✅ / ✅ 30s 残影 2026-11-25 用户概括确认）**：①完成残影 `RETAIN_MS` 60s→30s（shell/subagent/root/terminal 统一；历史 v1.0 记录保留 60s 不改写）；②README 改为英文默认 + `README.zh-CN.md` 完整中文版 + 语言切换；③新增 `assets/banner.svg` / `assets/banner.zh-CN.svg`、`CHANGELOG.md`（v0.1–v1.6.3）；④`package.json` 1.6.3 + repository/homepage/bugs/keywords（仍无 main/exports）；⑤GitHub 仓库补 description/topics；⑥全量 annotated tag `v0.1`–`v1.6.3` + GitHub Releases（旧版本标 Historical；v0.1–v1.0.1 的 package.json 当时为 0.0.1、v1.1.2 为 1.1.1，已在 CHANGELOG 说明）；⑦Issue #1 评论并关闭；⑧Social preview 上传（1280×640，`og:image` 已核对）并修复 banner 右侧状态点与「3 running」重叠；README 图片 URL 加 `?v=2` 绕过 Camo 缓存。验证：esbuild、statusline 单测、无头探针；SVG 用 sharp-cli 渲染检查；30s 残影 2026-11-25 经用户概括性反馈确认 ✓（未单独计时）。坑：SVG 右对齐文字（`text-anchor="end"`）的包围盒会与右侧状态点重叠，状态已由行文本表达，直接删点；GitHub README 图片有 Camo 缓存，改图后加 `?v=N`。
+[历史内容已脱敏]
+
 [历史内容已脱敏]
 
 [历史内容已脱敏]
