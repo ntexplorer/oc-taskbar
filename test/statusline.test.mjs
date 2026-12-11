@@ -4,6 +4,10 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 import * as s from "../statusline.ts"
 
+// `fetchQuota` reads the manual hide switch from the environment by default;
+// tests must not inherit whatever the developer has exported.
+delete process.env.OC_TASKBAR_HIDE
+
 // Registers one test asserting deep equality.
 const eq = (name, actual, expected) => it(name, () => assert.deepStrictEqual(actual, expected))
 
@@ -104,6 +108,7 @@ describe("quota merge and age", () => {
     minimaxWeek: { label: "mmwk" },
     at: 1000,
     errors: [],
+    status: { deepseek: "ok", zhipu: "ok", minimax: "ok" },
   }
   const failed = {
     deepseek: undefined,
@@ -113,19 +118,46 @@ describe("quota merge and age", () => {
     minimaxWeek: undefined,
     at: 3000,
     errors: ["e"],
+    status: { deepseek: "error", zhipu: "error", minimax: "error" },
   }
-  eq("mergeQuota keeps the last good value per provider", s.mergeQuota(previous, { deepseek: undefined, zhipuFive: { label: "5h" }, zhipuWeek: undefined, minimaxFive: { label: "mm5h" }, minimaxWeek: undefined, at: 2000, errors: ["x"] }), {
+  // An answering provider is authoritative: a window it no longer reports
+  // disappears instead of lingering from the last good answer.
+  eq("mergeQuota keeps the last good value of a failed provider only", s.mergeQuota(previous, { deepseek: undefined, zhipuFive: { label: "5h" }, zhipuWeek: undefined, minimaxFive: { label: "mm5h" }, minimaxWeek: undefined, at: 2000, errors: ["x"], status: { deepseek: "error", zhipu: "ok", minimax: "ok" } }), {
     deepseek: { label: "ds" },
     zhipuFive: { label: "5h" },
-    zhipuWeek: { label: "wk" },
+    zhipuWeek: undefined,
     minimaxFive: { label: "mm5h" },
-    minimaxWeek: { label: "mmwk" },
+    minimaxWeek: undefined,
     at: 2000,
     errors: ["x"],
+    status: { deepseek: "error", zhipu: "ok", minimax: "ok" },
   })
   eq("a fully failed refresh does not look fresh", s.mergeQuota(previous, failed).at, 1000)
   eq("no previous value to fall back on", s.mergeQuota(undefined, failed).at, undefined)
-  eq("a MiniMax-only refresh counts as fresh", s.mergeQuota(previous, { ...failed, minimaxWeek: { label: "w" }, at: 4000 }).at, 4000)
+  eq("a line dropped by its failed provider does not count as fresh", s.mergeQuota(previous, { ...failed, minimaxWeek: { label: "w" }, at: 4000 }).at, 1000)
+
+  const gone = { deepseek: "gone", zhipu: "gone", minimax: "gone" }
+  eq("a gone provider drops its last good lines", s.mergeQuota(previous, { ...failed, status: gone }), {
+    deepseek: undefined,
+    zhipuFive: undefined,
+    zhipuWeek: undefined,
+    minimaxFive: undefined,
+    minimaxWeek: undefined,
+    at: undefined,
+    errors: ["e"],
+    status: gone,
+  })
+  eq("an unconfigured provider drops its last good lines", s.mergeQuota(previous, { ...failed, status: { deepseek: "none", zhipu: "none", minimax: "none" } }).deepseek, undefined)
+  eq("gone and failed providers are decided one by one", s.mergeQuota(previous, { ...failed, status: { deepseek: "gone", zhipu: "error", minimax: "none" } }), {
+    deepseek: undefined,
+    zhipuFive: undefined,
+    zhipuWeek: { label: "wk" },
+    minimaxFive: undefined,
+    minimaxWeek: undefined,
+    at: 1000,
+    errors: ["e"],
+    status: { deepseek: "gone", zhipu: "error", minimax: "none" },
+  })
 
   const now = 1_000_000_000
   eq("ageText seconds", s.ageText(now - 5_000, now), "5s")
@@ -144,6 +176,7 @@ const ENV_NAMES = [
   "GLM_API_KEY",
   "MINIMAX_API_KEY",
   "OC_TASKBAR_MINIMAX_URL",
+  "OC_TASKBAR_HIDE",
 ]
 
 // Runs `run` with only the given provider keys in the environment, restoring it afterwards.
@@ -317,9 +350,19 @@ describe("quota", () => {
     assert.deepEqual(state.errors, ["deepseek: empty balance"])
   })
 
-  it("records a DeepSeek HTTP failure", async () => {
-    const state = await s.fetchQuota({ deepseek: "k" }, { fetchImpl: fakeFetch({ [DEEPSEEK]: fail(401) }).impl })
-    assert.deepEqual(state.errors, ["deepseek: HTTP 401"])
+  it("hides DeepSeek when the key is rejected", async () => {
+    for (const status of [401, 403]) {
+      const state = await s.fetchQuota({ deepseek: "k" }, { fetchImpl: fakeFetch({ [DEEPSEEK]: fail(status) }).impl })
+      assert.equal(state.deepseek, undefined)
+      assert.equal(state.status.deepseek, "gone", `HTTP ${status}`)
+      assert.deepEqual(state.errors, [])
+    }
+  })
+
+  it("keeps DeepSeek through a transient HTTP failure", async () => {
+    const state = await s.fetchQuota({ deepseek: "k" }, { fetchImpl: fakeFetch({ [DEEPSEEK]: fail(500) }).impl })
+    assert.equal(state.status.deepseek, "error")
+    assert.deepEqual(state.errors, ["deepseek: HTTP 500"])
   })
 
   it("parses the Zhipu 5-hour and weekly windows", async () => {
@@ -350,6 +393,47 @@ describe("quota", () => {
     assert.equal(state.errors.length, 0)
   })
 
+  it("uses the displayed percentage for the low threshold", async () => {
+    const state = await s.fetchQuota(
+      { zhipu: "k" },
+      {
+        fetchImpl: fakeFetch({
+          [ZHIPU]: ok({
+            code: 200,
+            data: {
+              limits: [
+                limit(3, 5, { percentage: 79.6, currentValue: 1, usage: 10 }),
+                limit(6, 1, { percentage: 79.4, currentValue: 1, usage: 10 }),
+              ],
+            },
+          }),
+        }).impl,
+      },
+    )
+    assert.equal(state.zhipuFive.short, "⚡ GLM 5h 80%")
+    assert.equal(state.zhipuFive.low, true)
+    assert.equal(state.zhipuWeek.short, "周 79%")
+    assert.equal(state.zhipuWeek.low, false)
+  })
+
+  it("keeps the good window and notes the unusable one", async () => {
+    const state = await s.fetchQuota(
+      { zhipu: "k" },
+      {
+        fetchImpl: fakeFetch({
+          [ZHIPU]: ok({
+            code: 200,
+            data: { limits: [limit(3, 5, { percentage: 42, currentValue: 1, usage: 10 }), limit(6, 1, { currentValue: 1, usage: 10 })] },
+          }),
+        }).impl,
+      },
+    )
+    assert.equal(state.status.zhipu, "ok")
+    assert.equal(state.zhipuFive?.percent, 42)
+    assert.equal(state.zhipuWeek, undefined)
+    assert.deepEqual(state.errors, ["zhipu: note percent missing (周)"])
+  })
+
   it("takes Zhipu windows by position when unit and number differ", async () => {
     const state = await s.fetchQuota(
       { zhipu: "k" },
@@ -367,15 +451,27 @@ describe("quota", () => {
     assert.equal(state.zhipuWeek.low, false)
   })
 
-  it("records a Zhipu error code", async () => {
-    const state = await s.fetchQuota({ zhipu: "k" }, { fetchImpl: fakeFetch({ [ZHIPU]: ok({ code: 500 }) }).impl })
+  it("records an unknown Zhipu code as a transient failure", async () => {
+    const state = await s.fetchQuota({ zhipu: "k" }, { fetchImpl: fakeFetch({ [ZHIPU]: ok({ code: 1302 }) }).impl })
     assert.equal(state.zhipuFive, undefined)
-    assert.deepEqual(state.errors, ["zhipu: code 500"])
+    assert.equal(state.status.zhipu, "error")
+    assert.deepEqual(state.errors, ["zhipu: code 1302"])
   })
 
-  it("records a Zhipu response without credit limits", async () => {
+  it("hides Zhipu on an authentication or expired-plan code", async () => {
+    for (const code of [401, 1000, 1001, 1003, 1005, 1309, "401"]) {
+      const state = await s.fetchQuota({ zhipu: "k" }, { fetchImpl: fakeFetch({ [ZHIPU]: ok({ code }) }).impl })
+      assert.equal(state.status.zhipu, "gone", `code ${code}`)
+      assert.deepEqual(state.errors, [])
+    }
+  })
+
+  it("hides Zhipu when the answer carries no plan window", async () => {
     const state = await s.fetchQuota({ zhipu: "k" }, { fetchImpl: fakeFetch({ [ZHIPU]: ok({ code: 200, data: { limits: [] } }) }).impl })
-    assert.deepEqual(state.errors, ["zhipu: no CREDIT_LIMIT"])
+    assert.equal(state.zhipuFive, undefined)
+    assert.equal(state.zhipuWeek, undefined)
+    assert.equal(state.status.zhipu, "gone")
+    assert.deepEqual(state.errors, [])
   })
 
   it("lets each provider fail on its own", async () => {
@@ -403,6 +499,7 @@ describe("quota", () => {
       minimaxWeek: undefined,
       at: 7,
       errors: [],
+      status: { deepseek: "none", zhipu: "none", minimax: "none" },
     })
     assert.equal(fetch.calls.length, 0)
   })
@@ -489,6 +586,21 @@ describe("MiniMax M Plan quota", () => {
     assert.equal(state.minimaxWeek?.low, true)
   })
 
+  it("uses the displayed percentage for the weekly warning", async () => {
+    const state = await s.fetchQuota(
+      { minimax: "k" },
+      { fetchImpl: fakeFetch({ [MINIMAX]: ok(remains({ current_weekly_remaining_percent: 20.4 })) }).impl, now: NOW },
+    )
+    assert.equal(state.minimaxWeek?.short, "🚀 MM 周 80%")
+    assert.equal(state.minimaxWeek?.low, true)
+    const quiet = await s.fetchQuota(
+      { minimax: "k" },
+      { fetchImpl: fakeFetch({ [MINIMAX]: ok(remains({ current_weekly_remaining_percent: 20.6 })) }).impl, now: NOW },
+    )
+    assert.equal(quiet.minimaxWeek?.short, "🚀 MM 周 79%")
+    assert.equal(quiet.minimaxWeek?.low, false)
+  })
+
   it("falls back to the legacy count fields when no percentage is present", async () => {
     const payload = remains({
       current_interval_remaining_percent: undefined,
@@ -514,10 +626,20 @@ describe("MiniMax M Plan quota", () => {
     assert.deepEqual(other.errors, ["minimax: no usable window"])
   })
 
-  it("reports a non-zero base_resp status as a failure", async () => {
-    const state = await s.fetchQuota({ minimax: "k" }, { fetchImpl: fakeFetch({ [MINIMAX]: ok({ base_resp: { status_code: 1004, status_msg: "cookie is missing" } }) }).impl, now: NOW })
+  it("reports an unknown base_resp status as a transient failure", async () => {
+    const state = await s.fetchQuota({ minimax: "k" }, { fetchImpl: fakeFetch({ [MINIMAX]: ok({ base_resp: { status_code: 1002, status_msg: "rate limited" } }) }).impl, now: NOW })
     assert.equal(state.minimaxWeek, undefined)
-    assert.deepEqual(state.errors, ["minimax: code 1004"])
+    assert.equal(state.status.minimax, "error")
+    assert.deepEqual(state.errors, ["minimax: code 1002"])
+  })
+
+  it("hides MiniMax when there is no active subscription or the key is refused", async () => {
+    for (const code of [2062, 1016, 1003, 1004, 2049, "2062"]) {
+      const state = await s.fetchQuota({ minimax: "k" }, { fetchImpl: fakeFetch({ [MINIMAX]: ok({ base_resp: { status_code: code } }) }).impl, now: NOW })
+      assert.equal(state.minimaxWeek, undefined)
+      assert.equal(state.status.minimax, "gone", `code ${code}`)
+      assert.deepEqual(state.errors, [])
+    }
   })
 
   it("accepts a string status code and a body without base_resp", () => {
@@ -612,7 +734,56 @@ describe("MiniMax M Plan quota", () => {
     )
     assert.equal(state.deepseek?.short, "💠 DS ¥30.00")
     assert.equal(state.minimaxWeek, undefined)
-    assert.deepEqual(state.errors, ["minimax: HTTP 401"])
+    assert.equal(state.status.deepseek, "ok")
+    assert.equal(state.status.minimax, "gone")
+    assert.deepEqual(state.errors, [])
+  })
+})
+
+describe("quota severity", () => {
+  const line = (percent, low = Math.round(percent) >= 80) => ({ label: "x", short: "", detail: "", percent, low, at: NOW })
+  const balance = (low) => ({ label: "DeepSeek", short: "", detail: "", low, at: NOW })
+  eq("no line is normal", s.quotaLevel(undefined), 0)
+  eq("a window that does not warn stays normal", s.quotaLevel(line(100, false)), 0)
+  eq("a low window below 95% warns", s.quotaLevel(line(80)), 1)
+  eq("a low window at 95% is danger", s.quotaLevel(line(95)), 2)
+  eq("a low balance without a percentage is danger", s.quotaLevel(balance(true)), 2)
+  eq("a healthy balance is normal", s.quotaLevel(balance(false)), 0)
+  eq("the thresholds read the displayed percentage: 94.6% prints 95% and is danger", s.quotaLevel(line(94.6)), 2)
+  eq("the thresholds read the displayed percentage: 79.6% prints 80% and warns", s.quotaLevel(line(79.6)), 1)
+  eq("a window that prints 94% stays a warning", s.quotaLevel(line(94.4)), 1)
+})
+
+describe("low provider count", () => {
+  const line = (low) => ({ label: "x", short: "", detail: "", low, at: NOW })
+  const state = (overrides) => ({ errors: [], status: { deepseek: "ok", zhipu: "ok", minimax: "ok" }, ...overrides })
+  eq("nothing low", s.lowProviderCount(state({})), 0)
+  eq("one per provider, not per window", s.lowProviderCount(state({ zhipuFive: line(true), zhipuWeek: line(true) })), 1)
+  eq("the MiniMax 5-hour window never counts", s.lowProviderCount(state({ minimaxFive: line(true) })), 0)
+  eq("two providers", s.lowProviderCount(state({ deepseek: line(true), minimaxWeek: line(true) })), 2)
+  eq("all three providers", s.lowProviderCount(state({ deepseek: line(true), zhipuWeek: line(true), minimaxWeek: line(true) })), 3)
+})
+
+describe("manual hide switch", () => {
+  eq("nothing is hidden by default", [...s.hiddenProviders({})], [])
+  eq("parses names, aliases and separators", [...s.hiddenProviders({ OC_TASKBAR_HIDE: "DeepSeek, GLM;mm zai" })].sort(), ["deepseek", "minimax", "zhipu"])
+  eq("ignores unknown names", [...s.hiddenProviders({ OC_TASKBAR_HIDE: "openai" })], [])
+  eq("ignores inherited object properties", [...s.hiddenProviders({ OC_TASKBAR_HIDE: "constructor,toString,__proto__" })], [])
+
+  it("skips the request for a hidden provider", async () => {
+    const fetch = fakeFetch({
+      [DEEPSEEK]: ok({ balance_infos: [{ currency: "CNY", total_balance: "30" }] }),
+      [MINIMAX]: ok(remains()),
+    })
+    const state = await s.fetchQuota(
+      { deepseek: "k-d", minimax: "k-m" },
+      { fetchImpl: fetch.impl, now: NOW, env: { OC_TASKBAR_HIDE: "minimax" } },
+    )
+    assert.equal(state.status.minimax, "none")
+    assert.equal(state.status.deepseek, "ok")
+    assert.equal(state.minimaxWeek, undefined)
+    assert.equal(fetch.calls.length, 1)
+    assert.equal(fetch.calls[0].url, DEEPSEEK)
   })
 })
 
@@ -637,6 +808,16 @@ describe("MiniMax endpoint", () => {
   eq("accepts an https override", s.minimaxUrl({ OC_TASKBAR_MINIMAX_URL: "https://www.minimax.io/v1/token_plan/remains" }), "https://www.minimax.io/v1/token_plan/remains")
   eq("refuses a plain-http override", s.minimaxUrl({ OC_TASKBAR_MINIMAX_URL: "http://example.invalid/steal" }), MINIMAX)
   eq("ignores an unparseable override", s.minimaxUrl({ OC_TASKBAR_MINIMAX_URL: "not a url" }), MINIMAX)
+
+  it("requests the override from the injected environment", async () => {
+    const fetch = fakeFetch({ "https://www.minimax.io/v1/token_plan/remains": ok(remains()) })
+    const state = await s.fetchQuota(
+      { minimax: "k" },
+      { fetchImpl: fetch.impl, now: NOW, env: { OC_TASKBAR_MINIMAX_URL: "https://www.minimax.io/v1/token_plan/remains" } },
+    )
+    assert.equal(state.status.minimax, "ok")
+    assert.equal(fetch.calls[0].url, "https://www.minimax.io/v1/token_plan/remains")
+  })
 
   it("requests the override", () =>
     withEnv({ OC_TASKBAR_MINIMAX_URL: "https://www.minimax.io/v1/token_plan/remains" }, async () => {

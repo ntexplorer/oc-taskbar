@@ -114,6 +114,8 @@ When a subagent goes idle, opencode delivers its report to the parent and delete
 - **💬 Session** — family token total and `session.cost`; the `🤖` suffix counts **currently running** child sessions only (tokens/cost remain cumulative).
 - **📅 Today** — `session.stats` since local midnight, across **all projects and sessions** on this machine, including subagents; refreshed every 60 seconds and resets at midnight.
 - **Quota** — DeepSeek balance (`💠 DS ¥…`), GLM Coding Plan 5-hour/weekly windows, and MiniMax M Plan windows (`🚀 MM 周 N%`). Percentages are **used**; `/quota` shows used and remaining plus the reset time. The MiniMax 5-hour window appears in both the sidebar and `/quota` only once something has actually used it, because M4 consumes the weekly window only.
+- **Per-window colors** — every window is colored on its own: yellow from 80% used, red from 95%. A low DeepSeek balance is red; the MiniMax 5-hour window is informational and never colored. A window at 95% is red even when the other window of the same provider is still below 80%.
+- **Expired or cancelled subscriptions disappear** — a provider that reports no active subscription, or whose key is rejected, is not shown in the sidebar, the footer or `/quota`. It comes back by itself at the next refresh (5 minutes, or `/quota`). A transient failure (timeout, 5xx, unknown error code) still keeps the last good value.
 - **⎇ Git** — branch, changed files, insertions/deletions.
 
 Amounts are **CNY by default in the Chinese UI** (`≈¥`), USD in the English UI. The USD/CNY rate is fetched live (jsDelivr `@fawazahmed0/currency-api`), refreshed every 6 hours, cached across restarts, and falls back to the last good rate and then `7.2`. Set `OC_TASKBAR_USD_CNY` to override. `/quota` always shows the original USD value and the current rate.
@@ -128,7 +130,7 @@ Advanced: notification channels respect the plugin storage flags `notify` and `n
 
 ### Footer fallback
 
-When the sidebar is hidden, the composer footer shows only the compact essentials: `🏃1 +2✅` (running + recently finished), `🎫1` (stuck reports), and a low-quota warning (`💠` for low DeepSeek balance, `⚡N%` for high GLM 5-hour usage, `⚡周N%` for high GLM weekly usage, `🚀N%` for a MiniMax weekly window that is ≥80% used). Every low window gets its own badge.
+When the sidebar is hidden, the composer footer shows only the compact essentials: `🏃1 +2✅` (running + recently finished), `🎫1` (stuck reports), and `⚠ quota 2` when two providers are low on quota. The count is one per provider — GLM's 5-hour and weekly windows together count once — and which provider is low stays in the sidebar and `/quota`. The footer never wraps to a second line.
 
 ## Configuration
 
@@ -138,8 +140,9 @@ When the sidebar is hidden, the composer footer shows only the compact essential
 | `OC_TASKBAR_USD_CNY` | live rate | Fixed USD→CNY rate; useful offline or for testing. |
 | `OC_TASKBAR_PROBE` | unset | Append diagnostic lines to this file (zero I/O when unset). |
 | `OC_TASKBAR_MINIMAX_URL` | official CN endpoint | Override the MiniMax quota endpoint; https only, plain HTTP is ignored. |
+| `OC_TASKBAR_HIDE` | unset | Hide quota providers by hand, e.g. `deepseek,zhipu,minimax` (aliases: `ds`, `glm`, `zai`, `bigmodel`, `mm`). |
 
-Credential lookup prefers the active OpenCode credential-store entry, then environment variables: DeepSeek `DEEPSEEK_API_KEY`; Zhipu `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`; MiniMax `MINIMAX_API_KEY`. For MiniMax a plan credential (`…coding-plan` / `…token-plan`) wins over an active pay-as-you-go entry, because the quota endpoint only accepts subscription keys. Keys are used in memory only and are never logged. Quota requests time out after 8 seconds and are cached for 5 minutes; a failed provider keeps its last good value.
+Credential lookup prefers the active OpenCode credential-store entry, then environment variables: DeepSeek `DEEPSEEK_API_KEY`; Zhipu `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`; MiniMax `MINIMAX_API_KEY`. For MiniMax a plan credential (`…coding-plan` / `…token-plan`) wins over an active pay-as-you-go entry, because the quota endpoint only accepts subscription keys. Keys are used in memory only and are never logged. Quota requests time out after 8 seconds and are cached for 5 minutes; a provider that fails for a transient reason keeps its last good value, while a provider that reports no active subscription or rejects the key is hidden.
 
 Quota keys are sent to exactly three hosts: `api.deepseek.com`, `open.bigmodel.cn` and `www.minimax.cn` (or the host of `OC_TASKBAR_MINIMAX_URL`). MiniMax quota requests add `Content-Type: application/json`; nothing else is sent.
 
