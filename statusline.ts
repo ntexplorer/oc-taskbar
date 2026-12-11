@@ -50,6 +50,18 @@ export type QuotaLine = {
   readonly at: number
 }
 
+export type QuotaProvider = "deepseek" | "zhipu" | "minimax"
+
+/**
+ * Outcome of one provider's refresh.
+ * - `ok`: lines are present.
+ * - `none`: no key, or hidden through `OC_TASKBAR_HIDE`; nothing was requested.
+ * - `gone`: the provider answered that there is no usable subscription (plan
+ *   expired / cancelled) or rejected the key, so it must not be displayed.
+ * - `error`: transient failure; the last good lines stay on screen.
+ */
+export type QuotaStatus = "ok" | "none" | "gone" | "error"
+
 export type QuotaState = {
   readonly deepseek?: QuotaLine
   readonly zhipuFive?: QuotaLine
@@ -58,6 +70,7 @@ export type QuotaState = {
   readonly minimaxWeek?: QuotaLine
   readonly at?: number
   readonly errors: ReadonlyArray<string>
+  readonly status: Readonly<Record<QuotaProvider, QuotaStatus>>
 }
 
 export type ProviderKeys = {
@@ -288,6 +301,14 @@ export async function readProviderKeys(client: any): Promise<ProviderKeys> {
   }
 }
 
+/**
+ * A failure that means "no usable subscription / key rejected" rather than
+ * "try again later". `fetchQuota` turns it into the `gone` status, which hides
+ * the provider instead of keeping the last good lines.
+ */
+type QuotaFailure = Error & { readonly gone?: boolean }
+const gone = (message: string): QuotaFailure => Object.assign(new Error(message), { gone: true })
+
 async function getJson(url: string, key: string, fetchImpl: FetchLike, extraHeaders?: Record<string, string>): Promise<any> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 8_000)
@@ -296,7 +317,12 @@ async function getJson(url: string, key: string, fetchImpl: FetchLike, extraHead
       headers: { Authorization: `Bearer ${key}`, Accept: "application/json", ...extraHeaders },
       signal: controller.signal,
     })
-    if (!response?.ok) throw new Error(`HTTP ${response?.status ?? "?"}`)
+    if (!response?.ok) {
+      const status = response?.status
+      // 401 / 403 mean the key itself is no longer accepted: nothing to show.
+      if (status === 401 || status === 403) throw gone(`HTTP ${status} (key rejected)`)
+      throw new Error(`HTTP ${status ?? "?"}`)
+    }
     return await response.json()
   } finally {
     clearTimeout(timer)
@@ -350,12 +376,14 @@ const zhipuLine = (entry: any, label: string, withDate: boolean, now: number, pr
   if (percent === undefined) return undefined
   const used = finite(entry.currentValue)
   const limit = finite(entry.usage)
+  // Thresholds use the rounded value, the same number the UI prints.
+  const shown = Math.round(percent)
   return {
     label,
-    short: `${prefix}${label} ${Math.round(percent)}%`,
-    detail: `${label} ${Math.round(percent)}%（${formatTokens(used)}/${formatTokens(limit)}） · 重置 ${resetText(entry.nextResetTime, withDate)}`,
+    short: `${prefix}${label} ${shown}%`,
+    detail: `${label} ${shown}%（${formatTokens(used)}/${formatTokens(limit)}） · 重置 ${resetText(entry.nextResetTime, withDate)}`,
     percent,
-    low: percent >= 80,
+    low: shown >= 80,
     at: now,
   }
 }
@@ -369,6 +397,12 @@ const zhipuLine = (entry: any, label: string, withDate: boolean, now: number, pr
 const MINIMAX_URL = "https://www.minimax.cn/v1/token_plan/remains"
 const MINIMAX_MODELS = new Set(["general"])
 const MINIMAX_ICON = "🚀"
+// The endpoint answers with HTTP 200 even on failure, so the decision is made
+// on `base_resp.status_code`. These codes mean the key cannot show a plan:
+// `2062` no active subscription (third-party report), `1016` invalid key and
+// `1003` key not allowed (official docs), `1004` / `2049` key rejected or
+// wrong region (third-party reports). Anything else stays a transient error.
+const MINIMAX_GONE_CODES = new Set(["2062", "1016", "1003", "1004", "2049"])
 const MINIMAX_PAST_MS = 24 * 3_600_000
 const MINIMAX_FUTURE_MS = 30 * 24 * 3_600_000
 
@@ -446,8 +480,9 @@ const minimaxLine = (
     detail: `${label} 已用 ${used}%（剩余 ${Math.round(100 - percent)}%）· 重置 ${endMs === undefined ? "—" : resetText(endMs, withDate)}`,
     percent,
     // Only the weekly window raises warnings: M4 does not consume the 5-hour
-    // window, so a 5-hour figure must never alarm on its own.
-    low: warns && percent >= 80,
+    // window, so a 5-hour figure must never alarm on its own. The threshold
+    // uses the rounded value, the same number the UI prints.
+    low: warns && used >= 80,
     at: now,
   }
 }
@@ -455,8 +490,11 @@ const minimaxLine = (
 /** Parses a `token_plan/remains` body into the 5-hour and weekly windows. */
 export const minimaxLines = (json: any, now: number): { five?: QuotaLine; week?: QuotaLine } => {
   const base = json?.base_resp
-  if (base && typeof base === "object" && base.status_code !== undefined && String(base.status_code) !== "0")
-    throw new Error(`code ${base.status_code}`)
+  if (base && typeof base === "object" && base.status_code !== undefined && String(base.status_code) !== "0") {
+    const code = String(base.status_code)
+    if (MINIMAX_GONE_CODES.has(code)) throw gone(`code ${code} (no active subscription)`)
+    throw new Error(`code ${code}`)
+  }
   const list = Array.isArray(json?.model_remains) ? json.model_remains : []
   // Never fall back to "the first entry": a video-only row would otherwise be
   // reported as the M Plan quota.
@@ -497,13 +535,64 @@ export const minimaxLines = (json: any, now: number): { five?: QuotaLine; week?:
 export const usedMinimaxFive = (line: QuotaLine | undefined): QuotaLine | undefined =>
   line && Math.round(line.percent ?? 0) > 0 ? line : undefined
 
-/** DeepSeek balance + Zhipu Coding Plan windows + MiniMax M Plan windows. Each provider fails independently. */
+// Zhipu answers with HTTP 200 even when the key is rejected, so the decision is
+// made on the body code. These mean there is no usable plan behind the key:
+// `401` / `1000` / `1001` / `1003` / `1005` are authentication failures and
+// `1309` is "GLM Coding Plan 套餐已到期" (documented for the chat API; whether
+// the quota endpoint returns it is unverified). Anything else stays transient.
+const ZHIPU_GONE_CODES = new Set(["401", "1000", "1001", "1003", "1005", "1309"])
+
+/**
+ * Display severity shared by the sidebar and the footer: 0 normal, 1 warning,
+ * 2 danger. A window that does not raise `low` never colors (the MiniMax
+ * 5-hour window is informational only), and a low balance without a percentage
+ * is always danger. The thresholds read the rounded percentage, which is what
+ * the UI prints: a window shown as "80%" must not stay uncolored.
+ */
+export const quotaLevel = (line: QuotaLine | undefined): 0 | 1 | 2 => {
+  if (!line?.low) return 0
+  return line.percent !== undefined && Math.round(line.percent) < 95 ? 1 : 2
+}
+
+/** How many providers raise a warning — one per provider, not per window. */
+export const lowProviderCount = (state: QuotaState): number =>
+  (state.deepseek?.low ? 1 : 0) +
+  (state.zhipuFive?.low || state.zhipuWeek?.low ? 1 : 0) +
+  (state.minimaxWeek?.low ? 1 : 0)
+
+const PROVIDER_ALIASES = new Map<string, QuotaProvider>([
+  ["deepseek", "deepseek"],
+  ["ds", "deepseek"],
+  ["zhipu", "zhipu"],
+  ["zai", "zhipu"],
+  ["bigmodel", "zhipu"],
+  ["glm", "zhipu"],
+  ["minimax", "minimax"],
+  ["mm", "minimax"],
+])
+
+/** `OC_TASKBAR_HIDE=deepseek,zhipu,minimax` hides providers by hand (aliases: ds, glm, zai, bigmodel, mm). */
+export const hiddenProviders = (env: Record<string, string | undefined> = process.env): ReadonlySet<QuotaProvider> => {
+  const hidden = new Set<QuotaProvider>()
+  for (const part of (env.OC_TASKBAR_HIDE ?? "").split(/[\s,;]+/)) {
+    const provider = PROVIDER_ALIASES.get(part.trim().toLowerCase())
+    if (provider) hidden.add(provider)
+  }
+  return hidden
+}
+
+/** DeepSeek balance + Zhipu Coding Plan windows + MiniMax M Plan windows. Each provider resolves on its own. */
 export async function fetchQuota(
   keys: ProviderKeys,
-  options?: { readonly fetchImpl?: FetchLike; readonly now?: number },
+  options?: {
+    readonly fetchImpl?: FetchLike
+    readonly now?: number
+    readonly env?: Record<string, string | undefined>
+  },
 ): Promise<QuotaState> {
   const now = options?.now ?? Date.now()
   const fetchImpl = options?.fetchImpl ?? ((globalThis as any).fetch as FetchLike)
+  const hidden = hiddenProviders(options?.env ?? process.env)
   const errors: string[] = []
   const tasks: Promise<void>[] = []
   let deepseek: QuotaLine | undefined
@@ -511,70 +600,114 @@ export async function fetchQuota(
   let zhipuWeek: QuotaLine | undefined
   let minimaxFive: QuotaLine | undefined
   let minimaxWeek: QuotaLine | undefined
-
-  if (keys.deepseek) {
+  const status: Record<QuotaProvider, QuotaStatus> = {
+    deepseek: hidden.has("deepseek") || !keys.deepseek ? "none" : "error",
+    zhipu: hidden.has("zhipu") || !keys.zhipu ? "none" : "error",
+    minimax: hidden.has("minimax") || !keys.minimax ? "none" : "error",
+  }
+  // A rejected provider is hidden: nothing is kept and nothing is reported as
+  // an error. Every other failure keeps the last good lines through mergeQuota.
+  const track = (provider: QuotaProvider, task: Promise<unknown>) => {
     tasks.push(
-      getJson("https://api.deepseek.com/user/balance", keys.deepseek, fetchImpl)
-        .then((json) => {
-          deepseek = deepseekLine(json, now)
-        })
-        .catch((error) => {
-          errors.push(`deepseek: ${String(error?.message ?? error)}`)
-        }),
+      task.then(
+        () => {
+          status[provider] = "ok"
+        },
+        (error) => {
+          if (error?.gone === true) {
+            status[provider] = "gone"
+            return
+          }
+          status[provider] = "error"
+          errors.push(`${provider}: ${String(error?.message ?? error)}`)
+        },
+      ),
     )
   }
 
-  if (keys.zhipu) {
-    tasks.push(
-      getJson("https://open.bigmodel.cn/api/monitor/usage/quota/limit", keys.zhipu, fetchImpl)
-        .then((json) => {
-          if (json?.code !== undefined && String(json.code) !== "200") throw new Error(`code ${json.code}`)
-          const limits = Array.isArray(json?.data?.limits) ? json.data.limits : []
-          const credits = limits.filter((entry: any) => entry?.type === "CREDIT_LIMIT")
-          if (credits.length === 0) throw new Error("no CREDIT_LIMIT")
-          const five = credits.find((entry: any) => finite(entry?.unit) === 3 && finite(entry?.number) === 5) ?? credits[0]
-          const week =
-            credits.find((entry: any) => finite(entry?.unit) === 6 && finite(entry?.number) === 1) ?? credits[1]
-          zhipuFive = zhipuLine(five, "5h", false, now, "⚡ GLM ")
-          zhipuWeek = zhipuLine(week, "周", true, now)
-          if (!zhipuFive && !zhipuWeek) throw new Error("percent missing")
-        })
-        .catch((error) => {
-          errors.push(`zhipu: ${String(error?.message ?? error)}`)
-        }),
+  if (keys.deepseek && !hidden.has("deepseek")) {
+    track(
+      "deepseek",
+      getJson("https://api.deepseek.com/user/balance", keys.deepseek, fetchImpl).then((json) => {
+        deepseek = deepseekLine(json, now)
+      }),
     )
   }
 
-  if (keys.minimax) {
-    tasks.push(
-      getJson(minimaxUrl(), keys.minimax, fetchImpl, { "Content-Type": "application/json" })
-        .then((json) => {
-          const lines = minimaxLines(json, now)
-          minimaxFive = lines.five
-          minimaxWeek = lines.week
-        })
-        .catch((error) => {
-          errors.push(`minimax: ${String(error?.message ?? error)}`)
-        }),
+  if (keys.zhipu && !hidden.has("zhipu")) {
+    track(
+      "zhipu",
+      getJson("https://open.bigmodel.cn/api/monitor/usage/quota/limit", keys.zhipu, fetchImpl).then((json) => {
+        if (json?.code !== undefined && String(json.code) !== "200") {
+          if (ZHIPU_GONE_CODES.has(String(json.code))) throw gone(`code ${json.code} (no usable plan)`)
+          throw new Error(`code ${json.code}`)
+        }
+        const limits = Array.isArray(json?.data?.limits) ? json.data.limits : []
+        const credits = limits.filter((entry: any) => entry?.type === "CREDIT_LIMIT")
+        // A successful answer without any plan window means there is no
+        // subscription behind this key (expired, cancelled, or pay-as-you-go).
+        if (credits.length === 0) throw gone("no CREDIT_LIMIT (no plan window)")
+        const five = credits.find((entry: any) => finite(entry?.unit) === 3 && finite(entry?.number) === 5) ?? credits[0]
+        const week = credits.find((entry: any) => finite(entry?.unit) === 6 && finite(entry?.number) === 1) ?? credits[1]
+        zhipuFive = zhipuLine(five, "5h", false, now, "⚡ GLM ")
+        zhipuWeek = zhipuLine(week, "周", true, now)
+        if (!zhipuFive && !zhipuWeek) throw new Error("percent missing")
+        // One unusable window does not fail the provider — the other window is
+        // still good — but it must not vanish without a trace in the probe. The
+        // "note" prefix keeps it apart from a real failure on the probe line.
+        if (five && !zhipuFive) errors.push("zhipu: note percent missing (5h)")
+        if (week && !zhipuWeek) errors.push("zhipu: note percent missing (周)")
+      }),
+    )
+  }
+
+  if (keys.minimax && !hidden.has("minimax")) {
+    track(
+      "minimax",
+      getJson(minimaxUrl(options?.env ?? process.env), keys.minimax, fetchImpl, { "Content-Type": "application/json" }).then((json) => {
+        const lines = minimaxLines(json, now)
+        minimaxFive = lines.five
+        minimaxWeek = lines.week
+      }),
     )
   }
 
   await Promise.all(tasks)
-  return { deepseek, zhipuFive, zhipuWeek, minimaxFive, minimaxWeek, at: now, errors }
+  return { deepseek, zhipuFive, zhipuWeek, minimaxFive, minimaxWeek, at: now, errors, status }
 }
 
 /** Merge a fresh quota response with the last good values (sticky per provider). */
 export function mergeQuota(previous: QuotaState | undefined, fresh: QuotaState): QuotaState {
-  const any = Boolean(fresh.deepseek || fresh.zhipuFive || fresh.zhipuWeek || fresh.minimaxFive || fresh.minimaxWeek)
+  // Only a transient failure keeps the last good lines: a provider that is
+  // gone (expired / cancelled / key rejected) or unconfigured must disappear.
+  const statusOf = (provider: QuotaProvider): QuotaStatus => fresh.status?.[provider] ?? "error"
+  const keep = (provider: QuotaProvider, next: QuotaLine | undefined, old: QuotaLine | undefined) =>
+    statusOf(provider) === "error" ? old : next
+  const deepseek = keep("deepseek", fresh.deepseek, previous?.deepseek)
+  const zhipuFive = keep("zhipu", fresh.zhipuFive, previous?.zhipuFive)
+  const zhipuWeek = keep("zhipu", fresh.zhipuWeek, previous?.zhipuWeek)
+  const minimaxFive = keep("minimax", fresh.minimaxFive, previous?.minimaxFive)
+  const minimaxWeek = keep("minimax", fresh.minimaxWeek, previous?.minimaxWeek)
+  const taken = (provider: QuotaProvider, next: QuotaLine | undefined) => statusOf(provider) !== "error" && Boolean(next)
+  const freshAny =
+    taken("deepseek", fresh.deepseek) ||
+    taken("zhipu", fresh.zhipuFive) ||
+    taken("zhipu", fresh.zhipuWeek) ||
+    taken("minimax", fresh.minimaxFive) ||
+    taken("minimax", fresh.minimaxWeek)
+  const mergedAny = Boolean(deepseek || zhipuFive || zhipuWeek || minimaxFive || minimaxWeek)
   return {
-    deepseek: fresh.deepseek ?? previous?.deepseek,
-    zhipuFive: fresh.zhipuFive ?? previous?.zhipuFive,
-    zhipuWeek: fresh.zhipuWeek ?? previous?.zhipuWeek,
-    minimaxFive: fresh.minimaxFive ?? previous?.minimaxFive,
-    minimaxWeek: fresh.minimaxWeek ?? previous?.minimaxWeek,
-    // A fully failed refresh must not make stale values look freshly updated.
-    at: (any ? fresh.at : undefined) ?? previous?.at,
+    deepseek,
+    zhipuFive,
+    zhipuWeek,
+    minimaxFive,
+    minimaxWeek,
+    // Only a line that actually came from the fresh answer counts as fresh: a
+    // failed refresh must not make stale values look newly updated, and a
+    // provider that is hidden leaves no timestamp behind.
+    at: freshAny ? fresh.at : mergedAny ? previous?.at : undefined,
     errors: fresh.errors,
+    status: fresh.status,
   }
 }
 

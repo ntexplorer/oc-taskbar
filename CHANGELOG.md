@@ -6,6 +6,21 @@ Historical note: the `v0.1`–`v1.1.2` milestones predate consistent `package.js
 
 ## [Unreleased]
 
+### Added
+- Providers whose subscription has expired or been cancelled — or whose key is rejected — are no longer shown in the sidebar, the footer or `/quota`. Each provider now carries a status (`ok`, `none`, `gone`, `error`) and only a definitive answer hides it: HTTP 401/403; MiniMax `2062` / `1016` / `1003` / `1004` / `2049`; Zhipu `401` / `1000` / `1001` / `1003` / `1005` / `1309` or a response without plan windows. Transient failures (timeout, 5xx, unknown error code) still keep the last good value, and a hidden provider returns by itself at the next refresh (5 minutes, or `/quota`). DeepSeek is a balance, not a subscription, so it is hidden only when its key is rejected.
+- `OC_TASKBAR_HIDE=deepseek,zhipu,minimax` hides providers by hand (aliases: `ds`, `glm`, `zai`, `bigmodel`, `mm`).
+- `quotaLevel`, `lowProviderCount` and `hiddenProviders` in `statusline.ts`, with unit tests for the new rules (124 tests in total).
+
+### Changed
+- The footer low-quota warning is now a count per provider — `⚠ 配额 N` / `⚠ quota N` — instead of one badge per window; GLM's two windows together count once. The footer text no longer wraps (`wrapMode="none"`, like every built-in footer text).
+- An answering provider is authoritative: a window it no longer reports is dropped instead of being kept from the last good answer.
+
+### Fixed
+- The GLM weekly window no longer stays white when it is close to its limit. The sidebar colored both windows with the 5-hour percentage; every window is now colored on its own (yellow from 80% used, red from 95%; the MiniMax 5-hour window stays uncolored).
+
+### Documentation
+- Both READMEs describe the per-window colors, the hidden-provider rules and `OC_TASKBAR_HIDE`. Two of the codes come from documentation rather than from an observed response: Zhipu `1309` is documented for the chat API, and MiniMax `2062` is a third-party report.
+
 ## [1.7.0] - 2026-12-04
 
 ### Added

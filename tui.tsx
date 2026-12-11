@@ -12,9 +12,12 @@ import {
   formatTokens,
   USD_CNY_FALLBACK,
   gitStats,
+  hiddenProviders,
   localTimezone,
+  lowProviderCount,
   mergeQuota,
   minimaxUrl,
+  quotaLevel,
   usedMinimaxFive,
   providerCost,
   readProviderKeys,
@@ -24,6 +27,7 @@ import {
   type ContextUsage,
   type DailyStats,
   type GitStats,
+  type QuotaLine,
   type QuotaState,
 } from "./statusline"
 
@@ -133,6 +137,7 @@ type Pack = {
   readonly footer: {
     readonly tasks: (running: number, done: number) => string
     readonly doneOnly: (done: number) => string
+    readonly quotaWarn: (count: number) => string
   }
   readonly status: {
     readonly header: string
@@ -191,6 +196,7 @@ const PACKS: Record<Lang, Pack> = {
     footer: {
       tasks: (n, m) => (m > 0 ? `🏃${n} +${m}✅` : `🏃${n}`),
       doneOnly: (n) => `✅${n}`,
+      quotaWarn: (n) => `⚠ 配额 ${n}`,
     },
     status: {
       header: "📊 用量",
@@ -247,6 +253,7 @@ const PACKS: Record<Lang, Pack> = {
     footer: {
       tasks: (n, m) => (m > 0 ? `🏃${n} +${m}✅` : `🏃${n}`),
       doneOnly: (n) => `✅${n}`,
+      quotaWarn: (n) => `⚠ quota ${n}`,
     },
     status: {
       header: "📊 Usage",
@@ -1159,7 +1166,10 @@ function createTaskStore(context: Plugin.Context) {
   const [todayStats, setTodayStats] = createSignal<DailyStats>()
   const [monthStats, setMonthStats] = createSignal<DailyStats>()
   const [git, setGit] = createSignal<GitStats>()
-  const [quota, setQuota] = createSignal<QuotaState>({ errors: [] })
+  const [quota, setQuota] = createSignal<QuotaState>({
+    errors: [],
+    status: { deepseek: "none", zhipu: "none", minimax: "none" },
+  })
 
   let lastContext: { id: string; value: ContextUsage } | undefined
   const contextInfo = createMemo<ContextUsage | undefined>(() => {
@@ -1297,7 +1307,7 @@ function createTaskStore(context: Plugin.Context) {
       setQuota((previous) => mergeQuota(previous, fresh))
       quotaAt = Date.now()
       probe(
-        `quota ds=${fresh.deepseek ? "ok" : "-"} glm=${fresh.zhipuFive || fresh.zhipuWeek ? "ok" : "-"} mm=${fresh.minimaxFive || fresh.minimaxWeek ? "ok" : "-"} mmHost=${new URL(minimaxUrl()).host} errors=${fresh.errors.join(";") || "-"}`,
+        `quota ds=${fresh.status.deepseek} glm=${fresh.status.zhipu} mm=${fresh.status.minimax} mmHost=${new URL(minimaxUrl()).host} errors=${fresh.errors.join(";") || "-"}`,
       )
     } catch (error) {
       probe(`quota fail ${String(error)}`)
@@ -1593,7 +1603,18 @@ function createTaskStore(context: Plugin.Context) {
     const mmFive = usedMinimaxFive(q.minimaxFive)
     if (mmFive) lines.push(`${mmFive.short}\n  ${mmFive.detail}`)
     if (q.minimaxWeek) lines.push(`${q.minimaxWeek.short}\n  ${q.minimaxWeek.detail}`)
-    if (!q.deepseek && !q.zhipuFive && !q.zhipuWeek && !q.minimaxFive && !q.minimaxWeek) lines.push(p.status.noQuota)
+    const noLines = !q.deepseek && !q.zhipuFive && !q.zhipuWeek && !q.minimaxFive && !q.minimaxWeek
+    // A provider that is gone (expired / cancelled / key rejected) stays silent:
+    // "no credentials found" would misdescribe it. A key hidden by hand is
+    // silent too, but only when nothing else is left to look for, so a provider
+    // that was never configured still gets its hint.
+    const hidden = hiddenProviders()
+    const keys = await readProviderKeys(context.client).catch(() => undefined)
+    const configured = (["deepseek", "zhipu", "minimax"] as const).filter((name) => Boolean(keys?.[name]))
+    const silent =
+      Object.values(q.status ?? {}).some((value) => value === "gone") ||
+      (keys !== undefined && configured.length > 0 && configured.every((name) => hidden.has(name)))
+    if (noLines && !silent) lines.push(p.status.noQuota)
 
     // Totals stay on the catalog price. "In plan" is only claimed when the
     // subscription endpoint actually answered: a pay-as-you-go key spends real
@@ -1954,6 +1975,12 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
     if (percent !== undefined && percent >= 80) return warning
     return theme.text.base
   }
+  // One shared severity rule (`quotaLevel`): every window colors on its own,
+  // so a quiet 5-hour window no longer decides the color of the weekly one.
+  const lineColor = (line: QuotaLine | undefined) => {
+    const level = quotaLevel(line)
+    return level === 2 ? danger : level === 1 ? warning : theme.text.base
+  }
   const contextText = () => {
     const ctx = s.contextInfo()
     if (!ctx) return "—"
@@ -2005,29 +2032,25 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
         <Show when={s.quota().deepseek}>
           <text>
             <span style={{ fg: theme.text.muted }}>{`${p().status.quota}  `}</span>
-            <span style={{ fg: percentColor(s.quota().deepseek?.low ? 100 : undefined) }}>
-              {s.quota().deepseek?.short}
-            </span>
+            <span style={{ fg: lineColor(s.quota().deepseek) }}>{s.quota().deepseek?.short}</span>
           </text>
         </Show>
         <Show when={s.quota().zhipuFive || s.quota().zhipuWeek}>
           <text>
             <span style={{ fg: theme.text.muted }}>{`${p().status.quota}  `}</span>
-            <span style={{ fg: percentColor(s.quota().zhipuFive?.percent ?? s.quota().zhipuWeek?.percent) }}>
-              {s.quota().zhipuFive?.short}
+            <span style={{ fg: lineColor(s.quota().zhipuFive) }}>{s.quota().zhipuFive?.short}</span>
+            <span style={{ fg: theme.text.muted }}>
               {s.quota().zhipuFive && s.quota().zhipuWeek ? " · " : ""}
-              {s.quota().zhipuWeek?.short}
             </span>
+            <span style={{ fg: lineColor(s.quota().zhipuWeek) }}>{s.quota().zhipuWeek?.short}</span>
           </text>
         </Show>
         <Show when={minimaxFive() || s.quota().minimaxWeek}>
           <text>
             <span style={{ fg: theme.text.muted }}>{`${p().status.quota}  `}</span>
-            <span style={{ fg: percentColor(s.quota().minimaxWeek?.percent ?? minimaxFive()?.percent) }}>
-              {minimaxFive()?.short}
-              {minimaxFive() && s.quota().minimaxWeek ? " · " : ""}
-              {s.quota().minimaxWeek?.short}
-            </span>
+            <span style={{ fg: lineColor(minimaxFive()) }}>{minimaxFive()?.short}</span>
+            <span style={{ fg: theme.text.muted }}>{minimaxFive() && s.quota().minimaxWeek ? " · " : ""}</span>
+            <span style={{ fg: lineColor(s.quota().minimaxWeek) }}>{s.quota().minimaxWeek?.short}</span>
           </text>
         </Show>
       </Show>
@@ -2107,19 +2130,19 @@ export function FooterBadge(props: { context: Plugin.Context; sessionID?: string
     // that matters at a glance. The built-in prompt footer already shows
     // context %, so only a low quota warning is added here.
     if (tasks.status.pref("footer")) {
-      const q = tasks.status.quota()
-      // Every low window gets its own badge: an else-if chain used to hide the
-      // later ones behind DeepSeek, and the GLM weekly window was never checked.
-      if (q.deepseek?.low) parts.push(q.deepseek.short)
-      if (q.zhipuFive?.low) parts.push(`⚡${Math.round(q.zhipuFive.percent ?? 0)}%`)
-      if (q.zhipuWeek?.low) parts.push(`⚡周${Math.round(q.zhipuWeek.percent ?? 0)}%`)
-      if (q.minimaxWeek?.low) parts.push(`🚀${Math.round(q.minimaxWeek.percent ?? 0)}%`)
+      // One short token whatever the number of warnings: the badge shares its
+      // row with the built-in footer, and listing every window made it wrap.
+      const low = lowProviderCount(tasks.status.quota())
+      if (low > 0) parts.push(p.footer.quotaWarn(low))
     }
     return parts.length > 0 ? parts.join(" · ") : undefined
   }
   return (
     <Show when={label() !== undefined}>
-      <text fg={props.context.theme.text.base}>{label()}</text>
+      {/* wrapMode="none" like every built-in footer text: the row never grows a second line. */}
+      <text fg={props.context.theme.text.base} wrapMode="none">
+        {label()}
+      </text>
     </Show>
   )
 }

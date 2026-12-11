@@ -114,6 +114,8 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 - **💬 本会话**：家族 token 汇总与 `session.cost`；`🤖` 只统计**当前运行中**的子代理（token/金额仍累计）。
 - **📅 今日**：本地 00:00 起的 `session.stats`，覆盖**本机全部项目/会话**（含子代理）；每 60 秒刷新，跨午夜归零。
 - **配额**：DeepSeek 余额（`💠 DS ¥…`）、GLM Coding Plan 的 5 小时 / 周窗口百分比，以及 MiniMax M Plan 窗口（`🚀 MM 周 N%`）。百分比口径是**已用**；`/quota` 同时给出已用、剩余与重置时间。MiniMax 的 5 小时窗口在侧栏与 `/quota` 中都只在该窗口确实被消耗过之后才出现——M4 只消耗周额度。
+- **每个窗口各自变色**：已用 ≥80% 变黄、≥95% 变红；DeepSeek 余额低显示红色；MiniMax 的 5 小时窗口只作参考、永不变色。同一个 provider 的两个窗口互不影响——周窗口 95% 就是红，即使 5 小时窗口还没到 80%。
+- **订阅过期或退订后自动消失**：接口明确答复「没有生效中的订阅」或 Key 被拒的 provider，不在侧栏、footer、`/quota` 中显示；下一次刷新（5 分钟后，或执行 `/quota`）自动恢复。偶发失败（超时、5xx、未知错误码）仍保留上一次好值。
 - **⎇ Git**：当前分支、改动文件数、增删行数。
 
 中文界面默认人民币（`≈¥`），英文界面默认 USD。汇率实时获取（jsDelivr `@fawazahmed0/currency-api`），每 6 小时刷新，跨重启缓存，失败回退上次好值、再回退 `7.2`；`OC_TASKBAR_USD_CNY` 可强制覆盖。`/quota` 始终保留 `($…)` 原值并显示当前汇率。
@@ -128,7 +130,7 @@ M Plan 是订阅制：本会话 / 今日 / 本月金额里的 MiniMax 部分是�
 
 ### Footer 兜底
 
-侧栏隐藏时，composer 底部只显示最紧凑的信息：`🏃1 +2✅`（在跑 + 刚完成）、`🎫1`（未确认），以及真正告急时的低配额提示（DeepSeek 余额低显示 `💠`，GLM 5h 用量高显示 `⚡N%`，GLM 周用量高显示 `⚡周N%`，MiniMax 周窗口已用 ≥80% 显示 `🚀N%`）。每个告急的窗口各自显示，不再互相遮蔽。
+侧栏隐藏时，composer 底部只显示最紧凑的信息：`🏃1 +2✅`（在跑 + 刚完成）、`🎫1`（未确认），以及有 provider 额度告急时的个数提示（如 `⚠ 配额 2`）。个数按 provider 计——GLM 的 5 小时与周窗口同时告急也只算一个——具体是哪个 provider 留给侧栏与 `/quota`。底部栏永远不会折成两行。
 
 ## 配置
 
@@ -138,8 +140,9 @@ M Plan 是订阅制：本会话 / 今日 / 本月金额里的 MiniMax 部分是�
 | `OC_TASKBAR_USD_CNY` | 实时汇率 | 固定 USD→CNY 汇率；离线或测试时有用。 |
 | `OC_TASKBAR_PROBE` | 未设置 | 把诊断行追加到该文件（未设置时零 IO）。 |
 | `OC_TASKBAR_MINIMAX_URL` | 官方 CN 端点 | 覆盖 MiniMax 配额端点；只接受 https，http 会被忽略。 |
+| `OC_TASKBAR_HIDE` | 未设置 | 手动隐藏配额 provider，如 `deepseek,zhipu,minimax`（别名：`ds`、`glm`、`zai`、`bigmodel`、`mm`）。 |
 
-凭证优先取 OpenCode credential store 中 active 的 provider 条目，缺失时回退环境变量：DeepSeek `DEEPSEEK_API_KEY`；智谱 `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`；MiniMax `MINIMAX_API_KEY`。MiniMax 会在 active 的按量条目之前优先选套餐条目（`…coding-plan` / `…token-plan`）——配额端点只接受订阅 Key。密钥只在内存中用于请求，不写日志。配额请求 8 秒超时、5 分钟缓存；单个 provider 失败保留上一次好值。
+凭证优先取 OpenCode credential store 中 active 的 provider 条目，缺失时回退环境变量：DeepSeek `DEEPSEEK_API_KEY`；智谱 `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`；MiniMax `MINIMAX_API_KEY`。MiniMax 会在 active 的按量条目之前优先选套餐条目（`…coding-plan` / `…token-plan`）——配额端点只接受订阅 Key。密钥只在内存中用于请求，不写日志。配额请求 8 秒超时、5 分钟缓存；偶发失败的 provider 保留上一次好值，明确答复「没有生效中的订阅」或 Key 被拒的 provider 则隐藏。
 
 配额密钥只会发往三个域名：`api.deepseek.com`、`open.bigmodel.cn` 与 `www.minimax.cn`（或 `OC_TASKBAR_MINIMAX_URL` 指定的域名）。MiniMax 请求额外带 `Content-Type: application/json`，除此之外不发送任何内容。
 
