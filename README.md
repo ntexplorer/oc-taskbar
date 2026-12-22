@@ -164,7 +164,7 @@ Quota and balance keys are sent to exactly these hosts: `api.deepseek.com`, `ope
 
 ## Compatibility and limitations
 
-- Tested in daily use on **Windows + opencode 2.3.0**. **2.4.1** has been checked against the 2.3.0 source (no breaking changes for the plugin) and passed a short real-TUI check (sidebar rows, the footer line, tab switching, task completion); it has not yet been used for days. opencode iterates quickly; behavior may change in later versions.
+- Tested in daily use on **Windows + opencode 2.3.0**. **2.4.1** was checked against the 2.3.0 source (no breaking changes for the plugin) and passed a short real-TUI check (sidebar rows, the footer line, tab switching, task completion). **2.6.4** (2026-12-22) was re-checked: the plugin APIs used here still exist and the baseline passes (esbuild, 172 unit tests, headless probe), but there is no multi-day usage record on 2.6.4 yet. opencode iterates quickly; behavior may change in later versions.
 - A user-cancelled background job looks like a normal completion (the generation disappears).
 - A subagent that leaves its own background shell running may be reported as idle before that shell finishes; the trail can appear early.
 - The plugin cannot disable other built-in plugins through a public API; disabling the built-in Context card is a deployment step (see above).
