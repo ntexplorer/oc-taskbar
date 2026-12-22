@@ -19,6 +19,7 @@ import {
   minimaxCostSplit,
   minimaxUrl,
   modelFull,
+  modelLine,
   modelTag,
   quotaLevel,
   usedMinimaxFive,
@@ -540,8 +541,8 @@ type TaskItem = {
   readonly icon: string
   readonly label: string
   readonly detail?: string
-  // v1.9: `M4#high·订阅` shown right after the label (model + effort + channel).
-  readonly suffix?: string
+  // v1.9: muted second line under the label (`GLM-5.4 · max`, `M4 · high · 订阅`).
+  readonly model?: string
   // Full `provider/model#variant · agent` reference for the expanded row.
   readonly full?: string
   // v1.2: busy root session of the tab being watched — muted rendering, and
@@ -1307,6 +1308,11 @@ function createTaskStore(context: Plugin.Context) {
     if (!info) return undefined
     return modelTag(info.ref, { fallbackVariant: info.fallbackVariant, lang: lang() })
   }
+  const modelLineFor = (sessionID: string | undefined): string | undefined => {
+    const info = modelInfoFor(sessionID)
+    if (!info) return undefined
+    return modelLine(info.ref, { fallbackVariant: info.fallbackVariant, lang: lang() })
+  }
   const modelFullFor = (sessionID: string | undefined, agentHint?: string): string | undefined => {
     const info = modelInfoFor(sessionID)
     if (!info) return undefined
@@ -1462,7 +1468,7 @@ function createTaskStore(context: Plugin.Context) {
   const jobTaskItem = (job: JobInfo): TaskItem => {
     const p = pack()
     const desc = describeAgent(job.description ?? job.title, `${p.agent} ${short(job.childSessionID ?? job.id)}`)
-    const suffix = job.childSessionID ? modelTagFor(job.childSessionID) : undefined
+    const model = job.childSessionID ? modelLineFor(job.childSessionID) : undefined
     const full = job.childSessionID ? modelFullFor(job.childSessionID, job.agent) : undefined
     return {
       kind: "agent" as const,
@@ -1470,7 +1476,7 @@ function createTaskStore(context: Plugin.Context) {
       icon: desc.icon,
       label: desc.label,
       detail: job.childSessionID,
-      ...(suffix ? { suffix } : {}),
+      ...(model ? { model } : {}),
       ...(full ? { full } : {}),
     }
   }
@@ -1879,7 +1885,7 @@ function createTaskStore(context: Plugin.Context) {
   }
   const agentItem = (session: SessionList[number], p: Pack): TaskItem => {
     const desc = describeAgent(session.title, `${p.agent} ${short(session.id)}`)
-    const suffix = modelTagFor(session.id)
+    const model = modelLineFor(session.id)
     const full = modelFullFor(session.id)
     return {
       kind: "agent",
@@ -1887,13 +1893,13 @@ function createTaskStore(context: Plugin.Context) {
       icon: desc.icon,
       label: desc.label,
       detail: desc.detail,
-      ...(suffix ? { suffix } : {}),
+      ...(model ? { model } : {}),
       ...(full ? { full } : {}),
     }
   }
   const rootItem = (session: SessionList[number], p: Pack, dim: boolean): TaskItem => {
     const cleaned = cleanTitle(session.title ?? "")
-    const suffix = modelTagFor(session.id)
+    const model = modelLineFor(session.id)
     const full = modelFullFor(session.id)
     return {
       kind: "root",
@@ -1901,7 +1907,7 @@ function createTaskStore(context: Plugin.Context) {
       icon: "💬",
       label: cleaned || p.rootBusy,
       dim: dim || undefined,
-      ...(suffix ? { suffix } : {}),
+      ...(model ? { model } : {}),
       ...(full ? { full } : {}),
     }
   }
@@ -1948,7 +1954,7 @@ function createTaskStore(context: Plugin.Context) {
       cached.icon === item.icon &&
       cached.label === item.label &&
       cached.dim === item.dim &&
-      cached.suffix === item.suffix &&
+      cached.model === item.model &&
       cached.full === item.full
     )
       return cached
@@ -2138,33 +2144,36 @@ function createTaskStore(context: Plugin.Context) {
   }
 }
 
+function Divider(props: { theme: Plugin.Context["theme"] }) {
+  // Thin muted rule between modules; truncate keeps it inside narrow sidebars.
+  return (
+    <text fg={props.theme.text.muted} wrapMode="none" truncate>
+      {"─".repeat(20)}
+    </text>
+  )
+}
+
 function TaskRow(props: { item: TaskItem; theme: Plugin.Context["theme"]; pack: Pack; done?: boolean }) {
   const [expanded, setExpanded] = createSignal(false)
   // done and dim share the muted color: dim marks the busy root session of the
   // tab being watched (v1.2), done marks the 30s completion trail.
   const fg = props.done || props.item.dim ? props.theme.text.muted : props.theme.text.base
-  // Truncate by code points: slicing UTF-16 units can cut a surrogate pair
-  // (agent titles may contain emoji) in half and render tofu.
-  const chars = () => Array.from(props.item.label)
-  const suffix = () => props.item.suffix
-  // The model tag shares the row with the label, so a long label gives way to
-  // it instead of pushing it off the sidebar.
-  const limit = () => {
-    if (expanded()) return 200
-    const budget = 40 - (suffix() ? Array.from(suffix()!).length + 3 : 0)
-    return Math.max(12, budget)
-  }
   const detailText = () => [props.item.detail, props.item.full].filter(Boolean).join(" · ")
   return (
     <box onMouseDown={() => setExpanded((value) => !value)}>
-      <text fg={fg} wrapMode="none">
-        {props.done ? "✅" : props.item.icon} {chars().slice(0, limit()).join("")}
-        {chars().length > limit() ? "…" : ""}
-        <Show when={suffix()}>
-          <span style={{ fg: props.theme.text.muted }}>{` · ${suffix()}`}</span>
-        </Show>
+      {/* Host-side truncate clips the title to the actual sidebar width; no
+          manual code-point slice, so narrow/wide layouts each get one clean cut. */}
+      <text fg={fg} wrapMode="none" truncate>
+        {props.done ? "✅" : props.item.icon} {props.item.label}
         {props.done ? props.pack.doneSuffix : ""}
       </text>
+      {/* v1.9: model + effort on its own muted line (no indent) so the narrow
+          sidebar never clips the model or squeezes the title. */}
+      <Show when={props.item.model && !props.done}>
+        <text fg={props.theme.text.muted} wrapMode="none" truncate>
+          {props.item.model}
+        </text>
+      </Show>
       <Show when={expanded() && detailText().length > 0}>
         <text fg={props.theme.text.muted}>  {detailText()}</text>
       </Show>
@@ -2182,11 +2191,10 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
     typeof props.tasks.money === "function" ? props.tasks.money(usd) : formatMoney(usd, "USD")
   const warning = theme.text.feedback?.warning?.base ?? theme.text.base
   const danger = theme.text.feedback?.error?.base ?? theme.text.base
-  // Group headings use the host theme's accent / info hues (old hosts without
-  // them fall back to the base text color) — color carries the emphasis because
-  // bold is not reliable across terminal fonts.
-  const accent = (theme.text as any).action?.primary?.base ?? theme.text.base
-  const info = theme.text.feedback?.info?.base ?? theme.text.base
+  // Group headings stay plain base text (white in lucent-orng): the user
+  // tried accent hues (action.primary.*, hue.interactive, syntax.type) and
+  // preferred neutral headings; the ▌ bar alone marks the group.
+  const heading = theme.text.base
   const percentColor = (percent: number | undefined) => {
     if (percent !== undefined && percent >= 95) return danger
     if (percent !== undefined && percent >= 80) return warning
@@ -2223,6 +2231,10 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
   const walletsShown = () => Boolean(s.quota().deepseek || s.quota().minimaxBalance)
   const showQuota = () => plansShown() || walletsShown()
   const modelText = () => s.model?.()
+  const modelShown = () => Boolean(s.pref("model") && modelText())
+  const quotaShown = () => Boolean(s.pref("quota") && showQuota())
+  const gitShown = () => Boolean(s.pref("git") && (s.git()?.branch || (s.git()?.files ?? 0) > 0))
+  const topShown = () => Boolean(s.pref("context") || s.pref("session") || s.pref("today") || modelShown())
   return (
     <box>
       <text fg={theme.text.base}>
@@ -2246,16 +2258,19 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
           <span style={{ fg: theme.text.base }}>{todayText()}</span>
         </text>
       </Show>
-      <Show when={s.pref("model") && modelText()}>
-        <text wrapMode="none">
-          <span style={{ fg: theme.text.muted }}>{`🤖 ${p().status.model}  `}</span>
+      <Show when={modelShown()}>
+        <text wrapMode="none" truncate>
+          <span style={{ fg: theme.text.muted }}>{`🔮 ${p().status.model}  `}</span>
           <span style={{ fg: theme.text.base }}>{modelText()}</span>
         </text>
       </Show>
-      <Show when={s.pref("quota") && showQuota()}>
+      <Show when={topShown() && quotaShown()}>
+        <Divider theme={theme} />
+      </Show>
+      <Show when={quotaShown()}>
         <Show when={plansShown()}>
           <text wrapMode="none">
-            <span style={{ fg: accent }}>{`▌ ${p().status.plans}`}</span>
+            <span style={{ fg: heading }}>{`▌ ${p().status.plans}`}</span>
           </text>
           <Show when={s.quota().zhipuFive || s.quota().zhipuWeek}>
             <text wrapMode="none">
@@ -2294,7 +2309,7 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
         </Show>
         <Show when={walletsShown()}>
           <text wrapMode="none">
-            <span style={{ fg: info }}>{`▌ ${p().status.payg}`}</span>
+            <span style={{ fg: heading }}>{`▌ ${p().status.payg}`}</span>
           </text>
           <Show when={s.quota().deepseek}>
             <text wrapMode="none">
@@ -2308,14 +2323,23 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
           </Show>
         </Show>
       </Show>
-      <Show when={s.pref("git") && (s.git()?.branch || (s.git()?.files ?? 0) > 0)}>
-        <text>
+      <Show when={quotaShown() && gitShown()}>
+        <Divider theme={theme} />
+      </Show>
+      <Show when={gitShown()}>
+        <text wrapMode="none" truncate>
           <span style={{ fg: theme.text.muted }}>{`⎇ ${p().status.git}  `}</span>
           <span style={{ fg: theme.text.base }}>
             {s.git()?.branch ?? "?"}
             {s.git()?.files ? ` ±${s.git()?.files} +${s.git()?.additions} -${s.git()?.deletions}` : " ✓"}
           </span>
         </text>
+      </Show>
+      {/* Boundary between the last visible card module and the 后台任务 header
+          (always rendered next). When Git is hidden this falls after the quota
+          block (or the top metrics), so the two sections still get a rule. */}
+      <Show when={topShown() || quotaShown() || gitShown()}>
+        <Divider theme={theme} />
       </Show>
     </box>
   )

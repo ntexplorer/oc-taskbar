@@ -938,6 +938,25 @@ export function modelTag(
   return `${name}#${variant}${suffix}`
 }
 
+/**
+ * Second line under a task row: `GLM-5.4 · max` / `M4 · high · 订阅` (two-line
+ * layout keeps the model readable in a narrow sidebar without squeezing the
+ * title). Same inputs as `modelTag`; undefined when there is no model.
+ */
+export function modelLine(
+  ref: ModelRefLike | undefined,
+  options: { readonly fallbackVariant?: string; readonly lang?: string } = {},
+): string | undefined {
+  const name = shortModel(ref)
+  if (!name) return undefined
+  const explicit = String(ref?.variant ?? "").trim()
+  const variant = explicit || String(options.fallbackVariant ?? "").trim() || "-"
+  const channel = minimaxChannel(ref?.providerID)
+  const zh = String(options.lang ?? "zh").toLowerCase().startsWith("zh")
+  const suffix = channel ? ` · ${channel === "plan" ? (zh ? "订阅" : "plan") : zh ? "算力" : "payg"}` : ""
+  return `${name} · ${variant}${suffix}`
+}
+
 /** Full model reference for the expanded task row: `minimax-cn/MiniMax-M4#high · agent`. */
 export function modelFull(ref: ModelRefLike | undefined, agent?: string): string | undefined {
   if (!ref) return undefined

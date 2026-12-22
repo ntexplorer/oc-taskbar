@@ -95,7 +95,7 @@ The **📋 Background tasks** card shows one row per running unit:
 
 The **current tab's** root-session row is dimmed and does not notify; other sessions get the full treatment. Finished rows become `✅ … · done` for 30 seconds. The footer shows `🏃N +M✅` when the sidebar is collapsed.
 
-Main-session and subagent rows show the model and effort they are using right after their label (e.g. `· M4#high`; both MiniMax channels serve the same model id, so they add `·订阅` or `·算力`). The data comes from `session.step.started`, so it appears **when a step starts** — no need to open the subagent's tab or wait for it to finish — and `session.model.selected` / `session.agent.selected` update it immediately. Clicking the row shows the full `provider/model#variant · agent` reference.
+Main-session and subagent rows show the model and effort they are using on a second muted line directly under the title, flush left (e.g. `GLM-5.4 · max`; both MiniMax channels serve the same model id, so they add ` · 订阅` or ` · 算力`). The first line keeps the full sidebar width for the title and truncates to fit. The data comes from `session.step.started`, so it appears **when a step starts** — no need to open the subagent's tab or wait for it to finish — and `session.model.selected` / `session.agent.selected` update it immediately. Clicking the row still expands the full `provider/model#variant · agent` reference.
 
 ### Subagent completion (opencode 2.3.0+)
 
@@ -105,7 +105,7 @@ When a subagent goes idle, opencode delivers its report to the parent and delete
 
 | Command | What it does |
 |---|---|
-| `/statusline` | Toggle Context / session / today / quota / git / footer sections. Preferences persist. |
+| `/statusline` | Toggle Context / session / today / model / quota / git / footer sections. Preferences persist. |
 | `/quota` | Plans / pay-as-you-go details, the active model, today/month totals in CNY + USD (MiniMax split into plan and pay-as-you-go lines), current FX rate, context and git state; forces a refresh. |
 | `/completed` | Manage stuck-report entries (`m` / `o` / `a`). |
 | `/completed all` | Ack every stuck-report entry. |
@@ -115,10 +115,11 @@ When a subagent goes idle, opencode delivers its report to the parent and delete
 - **🧠 Context** — context used / limit / percent from the latest assistant message; yellow at ≥80%, red at ≥95%.
 - **💬 Session** — family token total and `session.cost`; the `🤖` suffix counts **currently running** child sessions only (tokens/cost remain cumulative).
 - **📅 Today** — `session.stats` since local midnight, across **all projects and sessions** on this machine, including subagents; refreshed every 60 seconds and resets at midnight.
-- **Model** — the model and effort the active session is about to use or is using (e.g. `M4#high·订阅`), shown even while idle.
-- **Plans** (colored heading `▌ 订阅`, one vendor per line) — GLM Coding Plan 5-hour/weekly windows and the MiniMax M Plan weekly window (`🚀MM 周 N%`, plus the 5-hour window once it has been used). Percentages are **used**; `/quota` shows used and remaining plus the reset time. The MiniMax 5-hour window appears in both the sidebar and `/quota` only once something has actually used it, because M4 consumes the weekly window only.
-- **Pay-as-you-go** (colored heading `▌ 算力`, one vendor per line) — DeepSeek balance (`💠 DS ¥…`) and MiniMax account balance (`💰 MM ¥…`, read from `api.minimax.cn/account/query_balance` with an ordinary pay-as-you-go key). `/quota` prints the breakdown (MiniMax: available = cash + voucher + credit − owed). A balance at or below ¥50 turns yellow, at or below ¥10 or with money owed turns red; `OC_TASKBAR_PAYG_LOW` overrides the pair.
+- **🔮 Model** — the model and effort the active session is about to use or is using (e.g. `M4#high·订阅`), shown even while idle.
+- **Plans** (heading `▌ 订阅` in plain base text — white in lucent-orng — one vendor per line) — GLM Coding Plan 5-hour/weekly windows and the MiniMax M Plan weekly window (`🚀MM 周 N%`, plus the 5-hour window once it has been used). Percentages are **used**; `/quota` shows used and remaining plus the reset time. The MiniMax 5-hour window appears in both the sidebar and `/quota` only once something has actually used it, because M4 consumes the weekly window only.
+- **Pay-as-you-go** (heading `▌ 算力` in plain base text — white in lucent-orng — one vendor per line) — DeepSeek balance (`💠 DS ¥…`) and MiniMax account balance (`💰 MM ¥…`, read from `api.minimax.cn/account/query_balance` with an ordinary pay-as-you-go key). `/quota` prints the breakdown (MiniMax: available = cash + voucher + credit − owed). A balance at or below ¥50 turns yellow, at or below ¥10 or with money owed turns red; `OC_TASKBAR_PAYG_LOW` overrides the pair.
 - **Per-window / per-balance colors** — every subscription window is colored on its own: yellow from 80% used, red from 95%; wallets follow the ¥50 / ¥10 rule; the MiniMax 5-hour window is informational and never colored. A window at 95% is red even when the other window of the same provider is still below 80%.
+- **Module separators** — thin muted `─` rules separate the top metrics (ending with Model) from Plans, the last pay-as-you-go line from Git, and Git from the Background tasks header; Plans and Pay-as-you-go stay adjacent with no rule between them. When Git is hidden, the rule moves between the quota block (or top metrics) and the Background tasks header; a rule appears only when there is something above it. Very narrow sidebars can clip a long model line.
 - **Expired or cancelled subscriptions disappear** — a provider that reports no active subscription, whose key is rejected (MiniMax signals this in `base_resp.status_code`, even on HTTP 200), whose `model_remains` has no `general` window, or whose window reset times are more than 15 minutes in the past, is not shown anywhere: the sidebar's `订阅` heading and lines, the `/quota` lines, the "included in plan" labels and the footer warning all disappear. The pay-as-you-go group is unaffected. It comes back by itself at the next refresh (5 minutes, or `/quota`). A transient failure (timeout, 5xx, unknown error code) still keeps the last good value.
 - **⎇ Git** — branch, changed files, insertions/deletions.
 

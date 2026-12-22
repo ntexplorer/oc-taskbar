@@ -32,7 +32,7 @@ OpenCode V2 把工作搬进了真后台任务：界面可能看起来静止，�
 
 | | |
 |---|---|
-| **任务监视** | 后台子代理、shell、持久终端、其他根会话各占一行。模型任务行尾实时显示模型与 effort（`· M4#high·订阅`）。点击行可展开原始命令 / 完整引用。 |
+| **任务监视** | 后台子代理、shell、持久终端、其他根会话各占一行。模型任务第二行灰色实时显示模型 · effort（如 `GLM-5.4 · max`；MiniMax 另标 `· 订阅` / `· 算力`）。点击行可展开原始命令 / 完整引用。 |
 | **人类可读标签** | 命令按语义归类并配 emoji（`🧪 运行测试`、`🔨 构建项目`、`📦 安装依赖`、`💾 提交`……），子代理标题保持原样。 |
 | **跨 location** | 按 `location` 逐桶对账，其他项目目录、worktree 的 shell 也会出现，不再只盯默认桶。 |
 | **完成残影** | 任务结束后显示 `✅ … · 完成了` 30 秒；resume 的会话不会出现重复行。 |
@@ -95,7 +95,7 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 
 [历史内容已脱敏]
 
-主会话与子代理行尾实时显示所用模型与 effort（如 `· M4#high`；两个 MiniMax 渠道的模型同名，额外标 `·订阅` 或 `·算力`）。数据来自 `session.step.started` 事件，**开始执行即出现**，不用切到对应标签页、也不用等结束；切换模型/代理（`session.model.selected` / `session.agent.selected`）立即更新。点击展开可看完整 `provider/model#variant · agent`。
+主会话与子代理在标题下方另起一行、不缩进的灰色小字实时显示所用模型与 effort（如 `GLM-5.4 · max`；两个 MiniMax 渠道的模型同名，额外标 `· 订阅` 或 `· 算力`）。第一行整行留给标题并按侧栏实际宽度截断。数据来自 `session.step.started` 事件，**开始执行即出现**，不用切到对应标签页、也不用等结束；切换模型/代理（`session.model.selected` / `session.agent.selected`）立即更新。点击展开仍可看完整 `provider/model#variant · agent`。
 
 ### 子代理完成（opencode 2.3.0+）
 
@@ -105,7 +105,7 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 
 | 命令 | 作用 |
 |---|---|
-| `/statusline` | 逐项开关 Context / 本会话 / 今日 / 配额 / Git / footer；偏好持久化。 |
+| `/statusline` | 逐项开关 Context / 本会话 / 今日 / 模型 / 配额 / Git / footer；偏好持久化。 |
 | `/quota` | 「订阅套餐 / 算力按量」明细、当前会话模型、今日/本月汇总（人民币 + USD 原值，MiniMax 拆订阅内与算力两行）、当前汇率、Context 与 git 状态；并强制刷新一次。 |
 | `/completed` | 管理投递卡住的条目（`m` / `o` / `a`）。 |
 | `/completed all` | 确认全部条目。 |
@@ -115,10 +115,11 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 - **🧠 Context**：当前会话最近一条 assistant message 的已用 / 上限 / 百分比；≥80% 变黄，≥95% 变红。
 - **💬 本会话**：家族 token 汇总与 `session.cost`；`🤖` 只统计**当前运行中**的子代理（token/金额仍累计）。
 [历史内容已脱敏]
-- **模型**：当前会话即将/正在使用的模型与 effort（如 `M4#high·订阅`），空闲时也显示。
-- **订阅**（彩色标题 `▌ 订阅`，一行一个厂商）：GLM Coding Plan 的 5 小时 / 周窗口百分比、MiniMax M Plan 的周窗口（及用过的 5 小时窗口，`🚀MM 周 N%`）。百分比口径是**已用**；`/quota` 同时给出已用、剩余与重置时间。MiniMax 的 5 小时窗口在侧栏与 `/quota` 中都只在该窗口确实被消耗过之后才出现——M4 只消耗周额度。
-- **算力**（彩色标题 `▌ 算力`，一行一个厂商）：DeepSeek 余额（`💠 DS ¥…`）与 MiniMax 算力余额（`💰 MM ¥…`，来自 `api.minimax.cn/account/query_balance`，用普通按量 Key 即可读取）。`/quota` 给出明细（MiniMax：可用 = 现金 + 代金券 + 信用 − 欠费）。余额 ≤¥50 变黄、≤¥10 或欠费变红，`OC_TASKBAR_PAYG_LOW` 可改阈值。
+- **🔮 模型**：当前会话即将/正在使用的模型与 effort（如 `M4#high·订阅`），空闲时也显示。
+- **订阅**（标题 `▌ 订阅`，与算力同为正文白色 `theme.text.base`——一行一个厂商）：GLM Coding Plan 的 5 小时 / 周窗口百分比、MiniMax M Plan 的周窗口（及用过的 5 小时窗口，`🚀MM 周 N%`）。百分比口径是**已用**；`/quota` 同时给出已用、剩余与重置时间。MiniMax 的 5 小时窗口在侧栏与 `/quota` 中都只在该窗口确实被消耗过之后才出现——M4 只消耗周额度。
+- **算力**（标题 `▌ 算力`，与订阅同为正文白色 `theme.text.base`——一行一个厂商）：DeepSeek 余额（`💠 DS ¥…`）与 MiniMax 算力余额（`💰 MM ¥…`，来自 `api.minimax.cn/account/query_balance`，用普通按量 Key 即可读取）。`/quota` 给出明细（MiniMax：可用 = 现金 + 代金券 + 信用 − 欠费）。余额 ≤¥50 变黄、≤¥10 或欠费变红，`OC_TASKBAR_PAYG_LOW` 可改阈值。
 - **每个窗口 / 余额各自变色**：订阅窗口已用 ≥80% 变黄、≥95% 变红；算力余额按 ¥50 / ¥10 分黄红；MiniMax 的 5 小时窗口只作参考、永不变色。同一个 provider 的两个窗口互不影响——周窗口 95% 就是红，即使 5 小时窗口还没到 80%。
+- **模块分隔**：暗灰色 `─` 细线分隔三处——顶部指标（以模型行结尾）/ 订阅、算力最后一行 / Git、Git / 后台任务标题；订阅与算力之间**不分隔**。Git 隐藏时细线移到配额块（或顶部指标）与后台任务标题之间；只有上方没有任何模块时细线才隐藏。极窄侧栏会裁切较长的模型行。
 - **订阅过期或退订后自动消失**：接口明确答复「没有生效中的订阅」或 Key 被拒（MiniMax 看响应体 `base_resp.status_code`，即使是 HTTP 200）、`model_remains` 里没有 `general` 窗口、或窗口重置时间已过去 15 分钟以上，该订阅相关的一切（侧栏「订阅」标题与行、`/quota` 行、「订阅内」标注、footer 告警）都不再显示；「算力」组不受影响。下一次刷新（5 分钟后，或执行 `/quota`）自动恢复。偶发失败（超时、5xx、未知错误码）仍保留上一次好值。
 - **⎇ Git**：当前分支、改动文件数、增删行数。
 
