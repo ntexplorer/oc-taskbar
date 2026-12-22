@@ -16,7 +16,10 @@ import {
   localTimezone,
   lowProviderCount,
   mergeQuota,
+  minimaxCostSplit,
   minimaxUrl,
+  modelFull,
+  modelTag,
   quotaLevel,
   usedMinimaxFive,
   providerCost,
@@ -27,6 +30,7 @@ import {
   type ContextUsage,
   type DailyStats,
   type GitStats,
+  type ModelRefLike,
   type QuotaLine,
   type QuotaState,
 } from "./statusline"
@@ -145,6 +149,13 @@ type Pack = {
     readonly session: string
     readonly today: string
     readonly quota: string
+    readonly model: string
+    // Quota groups: subscription windows vs pay-as-you-go wallets.
+    readonly plans: string
+    readonly payg: string
+    readonly paygShort: string
+    readonly plansTitle: string
+    readonly paygTitle: string
     readonly git: string
     readonly unacked: (count: number) => string
     readonly unackedTitle: string
@@ -204,6 +215,12 @@ const PACKS: Record<Lang, Pack> = {
       session: "本会话",
       today: "今日",
       quota: "配额",
+      model: "模型",
+      plans: "订阅",
+      payg: "算力",
+      paygShort: "算力",
+      plansTitle: "订阅套餐",
+      paygTitle: "算力按量",
       git: "Git",
       unacked: (n) => `🎫 未确认 (${n})`,
       unackedTitle: "未确认的后台子代理",
@@ -261,6 +278,12 @@ const PACKS: Record<Lang, Pack> = {
       session: "Session",
       today: "Today",
       quota: "Quota",
+      model: "Model",
+      plans: "Plans",
+      payg: "Pay-as-you-go",
+      paygShort: "payg",
+      plansTitle: "Plans",
+      paygTitle: "Pay-as-you-go",
       git: "Git",
       unacked: (n) => `🎫 unacked (${n})`,
       unackedTitle: "Unacked background subagents",
@@ -517,6 +540,10 @@ type TaskItem = {
   readonly icon: string
   readonly label: string
   readonly detail?: string
+  // v1.9: `M4#high·订阅` shown right after the label (model + effort + channel).
+  readonly suffix?: string
+  // Full `provider/model#variant · agent` reference for the expanded row.
+  readonly full?: string
   // v1.2: busy root session of the tab being watched — muted rendering, and
   // excluded from the footer badge / completion trail (foreground work).
   readonly dim?: boolean
@@ -557,6 +584,7 @@ type StatusPrefs = {
   context: boolean
   session: boolean
   today: boolean
+  model: boolean
   quota: boolean
   git: boolean
   footer: boolean
@@ -566,6 +594,7 @@ const STATUS_DEFAULTS: StatusPrefs = {
   context: true,
   session: true,
   today: true,
+  model: true,
   quota: true,
   git: true,
   footer: true,
@@ -1168,8 +1197,122 @@ function createTaskStore(context: Plugin.Context) {
   const [git, setGit] = createSignal<GitStats>()
   const [quota, setQuota] = createSignal<QuotaState>({
     errors: [],
-    status: { deepseek: "none", zhipu: "none", minimax: "none" },
+    status: { deepseek: "none", zhipu: "none", minimax: "none", minimaxPayg: "none" },
   })
+
+  // ---- live model + effort per session (v1.9) ----
+  // `session.step.started` fires when a step begins and carries the agent and
+  // the resolved model reference (providerID / id / variant = effort), so the
+  // main session and every subagent can be labeled while they still run — no
+  // need to open a tab or wait for completion. `session.model.selected` and
+  // `session.agent.selected` keep the label in sync after a switch.
+  type ModelSnapshot = { readonly ref?: ModelRefLike; readonly agent?: string; readonly at: number }
+  const [sessionModels, setSessionModels] = createSignal<ReadonlyMap<string, ModelSnapshot>>(new Map())
+  // Every event carries a fresh object, so compare by value: an unchanged model
+  // across steps must not invalidate the map (and every row) on each step.
+  const sameRef = (a?: ModelRefLike, b?: ModelRefLike): boolean =>
+    a === b ||
+    (!!a && !!b && a.providerID === b.providerID && a.id === b.id && a.variant === b.variant)
+  const rememberModel = (sessionID: string, patch: { ref?: ModelRefLike; agent?: string }) => {
+    if (!active() || !sessionID) return
+    const previous = sessionModels()
+    const old = previous.get(sessionID)
+    const nextRef = patch.ref ?? old?.ref
+    const nextAgent = patch.agent ?? old?.agent
+    if (old && sameRef(old.ref, nextRef) && old.agent === nextAgent) return
+    const next = new Map(previous)
+    // Re-insert so the oldest entries are evicted first.
+    next.delete(sessionID)
+    next.set(sessionID, { ref: nextRef, agent: nextAgent, at: Date.now() })
+    if (next.size > 400) for (const key of [...next.keys()].slice(0, 100)) next.delete(key)
+    setSessionModels(next)
+    // Runtime criterion for the model channel: the first resolved model per
+    // session lands in the probe file (once per session, not per step).
+    if (!old?.ref && nextRef) {
+      probe(`model event session=${sessionID} ${String(nextRef.providerID ?? "?")}/${String(nextRef.id ?? "?")}#${nextRef.variant ?? "-"}`)
+    }
+  }
+  try {
+    const onModelEvent = data.on as (type: string, handler: (event: any) => void) => () => void
+    onModelEvent("session.step.started", (event) => {
+      const payload = event?.data
+      if (!payload?.sessionID) return
+      rememberModel(String(payload.sessionID), {
+        ...(payload.model ? { ref: payload.model as ModelRefLike } : {}),
+        ...(payload.agent ? { agent: String(payload.agent) } : {}),
+      })
+    })
+    onModelEvent("session.model.selected", (event) => {
+      const payload = event?.data
+      if (!payload?.sessionID || !payload?.model) return
+      rememberModel(String(payload.sessionID), { ref: payload.model as ModelRefLike })
+    })
+    onModelEvent("session.agent.selected", (event) => {
+      const payload = event?.data
+      if (!payload?.sessionID || !payload.agent) return
+      rememberModel(String(payload.sessionID), { agent: String(payload.agent) })
+    })
+    probe("model events subscribed")
+  } catch (error) {
+    // Live model events unavailable on this host: the fallback chain
+    // (session.model / agent default) still applies, and the probe records why.
+    probe(`model events fail ${String((error as any)?.message ?? error)}`)
+  }
+
+  type ModelInfo = { readonly ref: ModelRefLike; readonly agent?: string; readonly fallbackVariant?: string }
+  // Event snapshot first, then the session's own model/agent, then the agent's
+  // configured default model. The provider default effort comes from the model
+  // catalog (`experimental.defaultVariant`) so an omitted variant still shows
+  // the effort that will actually be used.
+  const modelInfoFor = (sessionID: string | undefined): ModelInfo | undefined => {
+    if (!sessionID) return undefined
+    const snapshot = sessionModels().get(sessionID)
+    let session: any
+    try {
+      session = data.session.get(sessionID)
+    } catch {
+      /* fall back to the event snapshot */
+    }
+    let ref = snapshot?.ref ?? (session?.model as ModelRefLike | undefined)
+    const agent = snapshot?.agent ?? (session?.agent ? String(session.agent) : undefined)
+    const location = session?.location
+    if (!ref && agent) {
+      try {
+        const agents = (data.location as any).agent?.list?.(location) ?? []
+        // `agent` in events may be the id or the display name; match both.
+        const info = agents.find((entry: any) => entry?.id === agent || entry?.name === agent)
+        ref = (info?.model ?? info?.agent?.model) as ModelRefLike | undefined
+      } catch {
+        /* agent defaults unavailable */
+      }
+    }
+    if (!ref || !String(ref.id ?? "").trim()) return undefined
+    let fallbackVariant: string | undefined
+    try {
+      const models = data.location.model.list(location) ?? []
+      const wanted = String(ref.id ?? "")
+      const info = models.find((entry: any) => {
+        if (entry?.providerID !== ref?.providerID) return false
+        return entry?.id === wanted || entry?.modelID === wanted
+      })
+      const variant = info?.experimental?.defaultVariant
+      if (typeof variant === "string" && variant.trim() !== "") fallbackVariant = variant
+    } catch {
+      /* default effort unavailable */
+    }
+    return { ref, agent, fallbackVariant }
+  }
+  const modelTagFor = (sessionID: string | undefined): string | undefined => {
+    const info = modelInfoFor(sessionID)
+    if (!info) return undefined
+    return modelTag(info.ref, { fallbackVariant: info.fallbackVariant, lang: lang() })
+  }
+  const modelFullFor = (sessionID: string | undefined, agentHint?: string): string | undefined => {
+    const info = modelInfoFor(sessionID)
+    if (!info) return undefined
+    return modelFull(info.ref, info.agent ?? agentHint)
+  }
+  const activeModelTag = createMemo(() => modelTagFor(activeSession()))
 
   let lastContext: { id: string; value: ContextUsage } | undefined
   const contextInfo = createMemo<ContextUsage | undefined>(() => {
@@ -1307,7 +1450,7 @@ function createTaskStore(context: Plugin.Context) {
       setQuota((previous) => mergeQuota(previous, fresh))
       quotaAt = Date.now()
       probe(
-        `quota ds=${fresh.status.deepseek} glm=${fresh.status.zhipu} mm=${fresh.status.minimax} mmHost=${new URL(minimaxUrl()).host} errors=${fresh.errors.join(";") || "-"}`,
+        `quota ds=${fresh.status.deepseek} glm=${fresh.status.zhipu} mm=${fresh.status.minimax} mmPayg=${fresh.status.minimaxPayg} mmHost=${new URL(minimaxUrl()).host} errors=${fresh.errors.join(";") || "-"}`,
       )
     } catch (error) {
       probe(`quota fail ${String(error)}`)
@@ -1319,12 +1462,16 @@ function createTaskStore(context: Plugin.Context) {
   const jobTaskItem = (job: JobInfo): TaskItem => {
     const p = pack()
     const desc = describeAgent(job.description ?? job.title, `${p.agent} ${short(job.childSessionID ?? job.id)}`)
+    const suffix = job.childSessionID ? modelTagFor(job.childSessionID) : undefined
+    const full = job.childSessionID ? modelFullFor(job.childSessionID, job.agent) : undefined
     return {
       kind: "agent" as const,
       id: job.childSessionID ?? `job:${job.id}`,
       icon: desc.icon,
       label: desc.label,
       detail: job.childSessionID,
+      ...(suffix ? { suffix } : {}),
+      ...(full ? { full } : {}),
     }
   }
 
@@ -1547,7 +1694,8 @@ function createTaskStore(context: Plugin.Context) {
       ["context", p.status.context, "Context % / tokens / limit"],
       ["session", p.status.session, "Session tokens + cost"],
       ["today", p.status.today, "All sessions today"],
-      ["quota", p.status.quota, "DeepSeek balance / GLM windows / MiniMax M Plan"],
+      ["model", p.status.model, "Live model + effort of the active session"],
+      ["quota", p.status.quota, "Plans: GLM / MiniMax M Plan windows · Pay-as-you-go: DeepSeek / MiniMax balances"],
       ["git", p.status.git, "Branch + working tree stats"],
       ["footer", "Footer", "Compact footer fallback"],
     ]
@@ -1594,31 +1742,46 @@ function createTaskStore(context: Plugin.Context) {
     await Promise.allSettled([refreshQuota(true), refreshMonthStats(true), refreshStats(true), refreshFx()])
     const lines: string[] = []
     const q = quota()
-    if (q.deepseek) lines.push(`${q.deepseek.short}\n  ${q.deepseek.detail}`)
-    if (q.zhipuFive) lines.push(`${q.zhipuFive.short}\n  ${q.zhipuFive.detail}`)
-    if (q.zhipuWeek) lines.push(`${q.zhipuWeek.short}\n  ${q.zhipuWeek.detail}`)
+    // Two groups: subscription windows (what is left of a plan) and
+    // pay-as-you-go wallets (real money). One provider per line so adding a
+    // provider never crowds a row.
+    const planLines: string[] = []
+    if (q.zhipuFive) planLines.push(`${q.zhipuFive.short}\n  ${q.zhipuFive.detail}`)
+    if (q.zhipuWeek) planLines.push(`${q.zhipuWeek.short}\n  ${q.zhipuWeek.detail}`)
     // Same rule as the sidebar (`usedMinimaxFive`): the 5-hour window is listed
     // only once something has actually used it (M4 spends the weekly window
     // only), so an untouched window does not clutter the dialog.
     const mmFive = usedMinimaxFive(q.minimaxFive)
-    if (mmFive) lines.push(`${mmFive.short}\n  ${mmFive.detail}`)
-    if (q.minimaxWeek) lines.push(`${q.minimaxWeek.short}\n  ${q.minimaxWeek.detail}`)
-    const noLines = !q.deepseek && !q.zhipuFive && !q.zhipuWeek && !q.minimaxFive && !q.minimaxWeek
+    if (mmFive) planLines.push(`${mmFive.short}\n  ${mmFive.detail}`)
+    if (q.minimaxWeek) planLines.push(`${q.minimaxWeek.short}\n  ${q.minimaxWeek.detail}`)
+    const walletLines: string[] = []
+    if (q.deepseek) walletLines.push(`${q.deepseek.short}\n  ${q.deepseek.detail}`)
+    if (q.minimaxBalance) walletLines.push(`${q.minimaxBalance.short}\n  ${q.minimaxBalance.detail}`)
+    if (planLines.length > 0) lines.push(`${p.status.plansTitle}:`, ...planLines)
+    if (walletLines.length > 0) lines.push(`${p.status.paygTitle}:`, ...walletLines)
+    const noLines = !q.deepseek && !q.zhipuFive && !q.zhipuWeek && !q.minimaxFive && !q.minimaxWeek && !q.minimaxBalance
     // A provider that is gone (expired / cancelled / key rejected) stays silent:
     // "no credentials found" would misdescribe it. A key hidden by hand is
     // silent too, but only when nothing else is left to look for, so a provider
     // that was never configured still gets its hint.
     const hidden = hiddenProviders()
     const keys = await readProviderKeys(context.client).catch(() => undefined)
-    const configured = (["deepseek", "zhipu", "minimax"] as const).filter((name) => Boolean(keys?.[name]))
+    const configured = ([
+      ["deepseek", Boolean(keys?.deepseek)],
+      ["zhipu", Boolean(keys?.zhipu)],
+      ["minimax", Boolean(keys?.minimax)],
+      ["minimaxPayg", Boolean(keys?.minimaxPayg)],
+    ] as const)
+      .filter(([, present]) => present)
+      .map(([name]) => name)
     const silent =
       Object.values(q.status ?? {}).some((value) => value === "gone") ||
       (keys !== undefined && configured.length > 0 && configured.every((name) => hidden.has(name)))
     if (noLines && !silent) lines.push(p.status.noQuota)
 
     // Totals stay on the catalog price. "In plan" is only claimed when the
-    // subscription endpoint actually answered: a pay-as-you-go key spends real
-    // money, so labelling that as included in the plan would be a lie.
+    // subscription endpoint actually answered, and only for the plan provider:
+    // pay-as-you-go spend is real money and gets its own line.
     const mmPlan = Boolean(q.minimaxFive || q.minimaxWeek)
     const today = todayStats()
     if (today) {
@@ -1627,18 +1790,22 @@ function createTaskStore(context: Plugin.Context) {
       )
       const dsCost = providerCost(today, /deepseek/i)
       const glmCost = providerCost(today, /zhipu|zai|bigmodel/i)
-      const mmCost = providerCost(today, /minimax/i)
+      const mm = minimaxCostSplit(today)
       const split: string[] = []
       if (dsCost) split.push(`DeepSeek ${money(dsCost)}`)
       if (glmCost) split.push(`GLM ${money(glmCost)}`)
-      if (mmCost) split.push(`MiniMax ${money(mmCost)}${mmPlan ? `（${p.status.inPlan}）` : ""}`)
+      // Only claim "in subscription" while the plan endpoint actually answers;
+      // otherwise show the plan provider's spend neutrally instead of
+      // mislabeling real money as included.
+      if (mm.plan) split.push(mmPlan ? `MiniMax ${money(mm.plan)}（${p.status.inPlan}）` : `MiniMax ${money(mm.plan)}`)
+      if (mm.payg) split.push(`MiniMax ${p.status.paygShort} ${money(mm.payg)}`)
       if (split.length > 0) lines.push(`  ${split.join(" · ")}`)
     }
     const month = monthStats()
     if (month) {
-      const mmMonth = providerCost(month, /minimax/i)
+      const mmMonth = minimaxCostSplit(month)
       lines.push(
-        `${p.status.quota} ${new Date().getMonth() + 1}月: ${moneyBoth(month.cost)} · ${formatTokens(month.tokens)} tok${mmMonth && mmPlan ? p.status.inPlanMonth(money(mmMonth)) : ""}`,
+        `${p.status.quota} ${new Date().getMonth() + 1}月: ${moneyBoth(month.cost)} · ${formatTokens(month.tokens)} tok${mmMonth.plan && mmPlan ? p.status.inPlanMonth(money(mmMonth.plan)) : ""}`,
       )
     }
     if (mmPlan) lines.push(p.status.mPlanNote)
@@ -1649,6 +1816,8 @@ function createTaskStore(context: Plugin.Context) {
         `\n${p.status.context}: ${formatPercent(ctx.percent)} · ${formatTokens(ctx.tokens)}${ctx.limit ? ` / ${formatTokens(ctx.limit)}` : ""}${ctx.model ? ` · ${ctx.model}` : ""}`,
       )
     }
+    const currentModel = activeModelTag()
+    if (currentModel) lines.push(`${p.status.model}: ${currentModel}`)
     const usage = sessionUsage()
     if (usage) lines.push(`${p.status.session}: ${moneyBoth(usage.cost)} · ${formatTokens(usage.tokens)} tok`)
     const repository = git()
@@ -1686,6 +1855,14 @@ function createTaskStore(context: Plugin.Context) {
         } catch {
           /* model limits unavailable */
         }
+        try {
+          // Agent defaults (their configured model) back the model label when a
+          // session has not started a step yet.
+          const pendingAgents = (data.location as any).agent?.sync?.(location)
+          if (pendingAgents && typeof pendingAgents.catch === "function") void pendingAgents.catch(() => undefined)
+        } catch {
+          /* agent list unavailable */
+        }
       }
       setGit(undefined)
     } catch {
@@ -1702,11 +1879,31 @@ function createTaskStore(context: Plugin.Context) {
   }
   const agentItem = (session: SessionList[number], p: Pack): TaskItem => {
     const desc = describeAgent(session.title, `${p.agent} ${short(session.id)}`)
-    return { kind: "agent", id: session.id, icon: desc.icon, label: desc.label, detail: desc.detail }
+    const suffix = modelTagFor(session.id)
+    const full = modelFullFor(session.id)
+    return {
+      kind: "agent",
+      id: session.id,
+      icon: desc.icon,
+      label: desc.label,
+      detail: desc.detail,
+      ...(suffix ? { suffix } : {}),
+      ...(full ? { full } : {}),
+    }
   }
   const rootItem = (session: SessionList[number], p: Pack, dim: boolean): TaskItem => {
     const cleaned = cleanTitle(session.title ?? "")
-    return { kind: "root", id: session.id, icon: "💬", label: cleaned || p.rootBusy, dim: dim || undefined }
+    const suffix = modelTagFor(session.id)
+    const full = modelFullFor(session.id)
+    return {
+      kind: "root",
+      id: session.id,
+      icon: "💬",
+      label: cleaned || p.rootBusy,
+      dim: dim || undefined,
+      ...(suffix ? { suffix } : {}),
+      ...(full ? { full } : {}),
+    }
   }
   const terminalItem = (pty: PtyInfo, p: Pack): TaskItem => ({
     kind: "terminal",
@@ -1750,7 +1947,9 @@ function createTaskStore(context: Plugin.Context) {
       cached.kind === item.kind &&
       cached.icon === item.icon &&
       cached.label === item.label &&
-      cached.dim === item.dim
+      cached.dim === item.dim &&
+      cached.suffix === item.suffix &&
+      cached.full === item.full
     )
       return cached
     labelCache.set(item.id, item)
@@ -1934,6 +2133,7 @@ function createTaskStore(context: Plugin.Context) {
       monthStats,
       git,
       quota,
+      model: activeModelTag,
     },
   }
 }
@@ -1946,15 +2146,27 @@ function TaskRow(props: { item: TaskItem; theme: Plugin.Context["theme"]; pack: 
   // Truncate by code points: slicing UTF-16 units can cut a surrogate pair
   // (agent titles may contain emoji) in half and render tofu.
   const chars = () => Array.from(props.item.label)
+  const suffix = () => props.item.suffix
+  // The model tag shares the row with the label, so a long label gives way to
+  // it instead of pushing it off the sidebar.
+  const limit = () => {
+    if (expanded()) return 200
+    const budget = 40 - (suffix() ? Array.from(suffix()!).length + 3 : 0)
+    return Math.max(12, budget)
+  }
+  const detailText = () => [props.item.detail, props.item.full].filter(Boolean).join(" · ")
   return (
     <box onMouseDown={() => setExpanded((value) => !value)}>
-      <text fg={fg}>
-        {props.done ? "✅" : props.item.icon} {chars().slice(0, expanded() ? 200 : 40).join("")}
-        {chars().length > 40 && !expanded() ? "…" : ""}
+      <text fg={fg} wrapMode="none">
+        {props.done ? "✅" : props.item.icon} {chars().slice(0, limit()).join("")}
+        {chars().length > limit() ? "…" : ""}
+        <Show when={suffix()}>
+          <span style={{ fg: props.theme.text.muted }}>{` · ${suffix()}`}</span>
+        </Show>
         {props.done ? props.pack.doneSuffix : ""}
       </text>
-      <Show when={expanded() && (props.item.detail ?? "").length > 40}>
-        <text fg={props.theme.text.muted}>  {props.item.detail}</text>
+      <Show when={expanded() && detailText().length > 0}>
+        <text fg={props.theme.text.muted}>  {detailText()}</text>
       </Show>
     </box>
   )
@@ -1970,6 +2182,11 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
     typeof props.tasks.money === "function" ? props.tasks.money(usd) : formatMoney(usd, "USD")
   const warning = theme.text.feedback?.warning?.base ?? theme.text.base
   const danger = theme.text.feedback?.error?.base ?? theme.text.base
+  // Group headings use the host theme's accent / info hues (old hosts without
+  // them fall back to the base text color) — color carries the emphasis because
+  // bold is not reliable across terminal fonts.
+  const accent = (theme.text as any).action?.primary?.base ?? theme.text.base
+  const info = theme.text.feedback?.info?.base ?? theme.text.base
   const percentColor = (percent: number | undefined) => {
     if (percent !== undefined && percent >= 95) return danger
     if (percent !== undefined && percent >= 80) return warning
@@ -1998,13 +2215,14 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
     if (!today) return "—"
     return `${money(today.cost)} · ${formatTokens(today.tokens)} tok`
   }
-  const showQuota = () => {
-    const q = s.quota()
-    return Boolean(q.deepseek || q.zhipuFive || q.zhipuWeek || q.minimaxFive || q.minimaxWeek)
-  }
   // M4 does not consume the 5-hour window, so it stays hidden until something
   // actually used it; the weekly window is the number that matters there.
   const minimaxFive = () => usedMinimaxFive(s.quota().minimaxFive)
+  const plansShown = () =>
+    Boolean(s.quota().zhipuFive || s.quota().zhipuWeek || minimaxFive() || s.quota().minimaxWeek)
+  const walletsShown = () => Boolean(s.quota().deepseek || s.quota().minimaxBalance)
+  const showQuota = () => plansShown() || walletsShown()
+  const modelText = () => s.model?.()
   return (
     <box>
       <text fg={theme.text.base}>
@@ -2028,30 +2246,66 @@ function StatusCard(props: { context: Plugin.Context; tasks: ReturnType<typeof g
           <span style={{ fg: theme.text.base }}>{todayText()}</span>
         </text>
       </Show>
+      <Show when={s.pref("model") && modelText()}>
+        <text wrapMode="none">
+          <span style={{ fg: theme.text.muted }}>{`🤖 ${p().status.model}  `}</span>
+          <span style={{ fg: theme.text.base }}>{modelText()}</span>
+        </text>
+      </Show>
       <Show when={s.pref("quota") && showQuota()}>
-        <Show when={s.quota().deepseek}>
-          <text>
-            <span style={{ fg: theme.text.muted }}>{`${p().status.quota}  `}</span>
-            <span style={{ fg: lineColor(s.quota().deepseek) }}>{s.quota().deepseek?.short}</span>
+        <Show when={plansShown()}>
+          <text wrapMode="none">
+            <span style={{ fg: accent }}>{`▌ ${p().status.plans}`}</span>
           </text>
+          <Show when={s.quota().zhipuFive || s.quota().zhipuWeek}>
+            <text wrapMode="none">
+              <span style={{ fg: theme.text.base }}>{"  ⚡GLM "}</span>
+              <Show when={s.quota().zhipuFive}>
+                <span style={{ fg: lineColor(s.quota().zhipuFive) }}>
+                  {`5h ${formatPercent(s.quota().zhipuFive?.percent)}`}
+                </span>
+              </Show>
+              <Show when={s.quota().zhipuFive && s.quota().zhipuWeek}>
+                <span style={{ fg: theme.text.muted }}>{" · "}</span>
+              </Show>
+              <Show when={s.quota().zhipuWeek}>
+                <span style={{ fg: lineColor(s.quota().zhipuWeek) }}>{`周 ${formatPercent(s.quota().zhipuWeek?.percent)}`}</span>
+              </Show>
+            </text>
+          </Show>
+          <Show when={minimaxFive() || s.quota().minimaxWeek}>
+            <text wrapMode="none">
+              <span style={{ fg: theme.text.base }}>{"  🚀MM "}</span>
+              <Show when={minimaxFive()}>
+                <span style={{ fg: lineColor(minimaxFive()) }}>
+                  {`5h ${formatPercent(minimaxFive()?.percent)}`}
+                </span>
+              </Show>
+              <Show when={minimaxFive() && s.quota().minimaxWeek}>
+                <span style={{ fg: theme.text.muted }}>{" · "}</span>
+              </Show>
+              <Show when={s.quota().minimaxWeek}>
+                <span style={{ fg: lineColor(s.quota().minimaxWeek) }}>
+                  {`周 ${formatPercent(s.quota().minimaxWeek?.percent)}`}
+                </span>
+              </Show>
+            </text>
+          </Show>
         </Show>
-        <Show when={s.quota().zhipuFive || s.quota().zhipuWeek}>
-          <text>
-            <span style={{ fg: theme.text.muted }}>{`${p().status.quota}  `}</span>
-            <span style={{ fg: lineColor(s.quota().zhipuFive) }}>{s.quota().zhipuFive?.short}</span>
-            <span style={{ fg: theme.text.muted }}>
-              {s.quota().zhipuFive && s.quota().zhipuWeek ? " · " : ""}
-            </span>
-            <span style={{ fg: lineColor(s.quota().zhipuWeek) }}>{s.quota().zhipuWeek?.short}</span>
+        <Show when={walletsShown()}>
+          <text wrapMode="none">
+            <span style={{ fg: info }}>{`▌ ${p().status.payg}`}</span>
           </text>
-        </Show>
-        <Show when={minimaxFive() || s.quota().minimaxWeek}>
-          <text>
-            <span style={{ fg: theme.text.muted }}>{`${p().status.quota}  `}</span>
-            <span style={{ fg: lineColor(minimaxFive()) }}>{minimaxFive()?.short}</span>
-            <span style={{ fg: theme.text.muted }}>{minimaxFive() && s.quota().minimaxWeek ? " · " : ""}</span>
-            <span style={{ fg: lineColor(s.quota().minimaxWeek) }}>{s.quota().minimaxWeek?.short}</span>
-          </text>
+          <Show when={s.quota().deepseek}>
+            <text wrapMode="none">
+              <span style={{ fg: lineColor(s.quota().deepseek) }}>{`  ${s.quota().deepseek?.short}`}</span>
+            </text>
+          </Show>
+          <Show when={s.quota().minimaxBalance}>
+            <text wrapMode="none">
+              <span style={{ fg: lineColor(s.quota().minimaxBalance) }}>{`  ${s.quota().minimaxBalance?.short}`}</span>
+            </text>
+          </Show>
         </Show>
       </Show>
       <Show when={s.pref("git") && (s.git()?.branch || (s.git()?.files ?? 0) > 0)}>

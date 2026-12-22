@@ -108,7 +108,7 @@ describe("quota merge and age", () => {
     minimaxWeek: { label: "mmwk" },
     at: 1000,
     errors: [],
-    status: { deepseek: "ok", zhipu: "ok", minimax: "ok" },
+    status: { deepseek: "ok", zhipu: "ok", minimax: "ok", minimaxPayg: "ok" },
   }
   const failed = {
     deepseek: undefined,
@@ -116,47 +116,51 @@ describe("quota merge and age", () => {
     zhipuWeek: undefined,
     minimaxFive: undefined,
     minimaxWeek: undefined,
+    minimaxBalance: undefined,
     at: 3000,
     errors: ["e"],
-    status: { deepseek: "error", zhipu: "error", minimax: "error" },
+    status: { deepseek: "error", zhipu: "error", minimax: "error", minimaxPayg: "error" },
   }
   // An answering provider is authoritative: a window it no longer reports
   // disappears instead of lingering from the last good answer.
-  eq("mergeQuota keeps the last good value of a failed provider only", s.mergeQuota(previous, { deepseek: undefined, zhipuFive: { label: "5h" }, zhipuWeek: undefined, minimaxFive: { label: "mm5h" }, minimaxWeek: undefined, at: 2000, errors: ["x"], status: { deepseek: "error", zhipu: "ok", minimax: "ok" } }), {
+  eq("mergeQuota keeps the last good value of a failed provider only", s.mergeQuota(previous, { deepseek: undefined, zhipuFive: { label: "5h" }, zhipuWeek: undefined, minimaxFive: { label: "mm5h" }, minimaxWeek: undefined, minimaxBalance: undefined, at: 2000, errors: ["x"], status: { deepseek: "error", zhipu: "ok", minimax: "ok", minimaxPayg: "ok" } }), {
     deepseek: { label: "ds" },
     zhipuFive: { label: "5h" },
     zhipuWeek: undefined,
     minimaxFive: { label: "mm5h" },
     minimaxWeek: undefined,
+    minimaxBalance: undefined,
     at: 2000,
     errors: ["x"],
-    status: { deepseek: "error", zhipu: "ok", minimax: "ok" },
+    status: { deepseek: "error", zhipu: "ok", minimax: "ok", minimaxPayg: "ok" },
   })
   eq("a fully failed refresh does not look fresh", s.mergeQuota(previous, failed).at, 1000)
   eq("no previous value to fall back on", s.mergeQuota(undefined, failed).at, undefined)
   eq("a line dropped by its failed provider does not count as fresh", s.mergeQuota(previous, { ...failed, minimaxWeek: { label: "w" }, at: 4000 }).at, 1000)
 
-  const gone = { deepseek: "gone", zhipu: "gone", minimax: "gone" }
+  const gone = { deepseek: "gone", zhipu: "gone", minimax: "gone", minimaxPayg: "gone" }
   eq("a gone provider drops its last good lines", s.mergeQuota(previous, { ...failed, status: gone }), {
     deepseek: undefined,
     zhipuFive: undefined,
     zhipuWeek: undefined,
     minimaxFive: undefined,
     minimaxWeek: undefined,
+    minimaxBalance: undefined,
     at: undefined,
     errors: ["e"],
     status: gone,
   })
-  eq("an unconfigured provider drops its last good lines", s.mergeQuota(previous, { ...failed, status: { deepseek: "none", zhipu: "none", minimax: "none" } }).deepseek, undefined)
-  eq("gone and failed providers are decided one by one", s.mergeQuota(previous, { ...failed, status: { deepseek: "gone", zhipu: "error", minimax: "none" } }), {
+  eq("an unconfigured provider drops its last good lines", s.mergeQuota(previous, { ...failed, status: { deepseek: "none", zhipu: "none", minimax: "none", minimaxPayg: "none" } }).deepseek, undefined)
+  eq("gone and failed providers are decided one by one", s.mergeQuota(previous, { ...failed, status: { deepseek: "gone", zhipu: "error", minimax: "none", minimaxPayg: "none" } }), {
     deepseek: undefined,
     zhipuFive: undefined,
     zhipuWeek: { label: "wk" },
     minimaxFive: undefined,
     minimaxWeek: undefined,
+    minimaxBalance: undefined,
     at: 1000,
     errors: ["e"],
-    status: { deepseek: "gone", zhipu: "error", minimax: "none" },
+    status: { deepseek: "gone", zhipu: "error", minimax: "none", minimaxPayg: "none" },
   })
 
   const now = 1_000_000_000
@@ -176,6 +180,8 @@ const ENV_NAMES = [
   "GLM_API_KEY",
   "MINIMAX_API_KEY",
   "OC_TASKBAR_MINIMAX_URL",
+  "OC_TASKBAR_MINIMAX_BALANCE_URL",
+  "OC_TASKBAR_PAYG_LOW",
   "OC_TASKBAR_HIDE",
 ]
 
@@ -240,7 +246,7 @@ describe("provider keys", () => {
 
   it("reads the environment when there is no client", () =>
     withEnv({ DEEPSEEK_API_KEY: "d", BIGMODEL_API_KEY: "b" }, async () => {
-      assert.deepEqual(await s.readProviderKeys(undefined), { deepseek: "d", zhipu: "b", minimax: undefined })
+      assert.deepEqual(await s.readProviderKeys(undefined), { deepseek: "d", zhipu: "b", minimax: undefined, minimaxPayg: undefined })
     }))
 
   it("reads the environment when listing credentials fails", () =>
@@ -333,10 +339,24 @@ describe("quota", () => {
     assert.equal(fetch.calls[0].init.headers.Authorization, "Bearer k-d")
   })
 
-  it("flags a low DeepSeek balance at 20 CNY or below", async () => {
+  it("grades a DeepSeek balance: warn at 50 CNY, danger at 10 CNY", async () => {
     const line = async (total) => (await s.fetchQuota({ deepseek: "k" }, { fetchImpl: fakeFetch({ [DEEPSEEK]: ok({ balance_infos: [{ currency: "CNY", total_balance: total }] }) }).impl })).deepseek
-    assert.equal((await line("20")).low, true)
-    assert.equal((await line("20.01")).low, false)
+    assert.equal((await line("50")).low, true)
+    assert.equal(s.quotaLevel(await line("50")), 1)
+    assert.equal((await line("10")).low, true)
+    assert.equal(s.quotaLevel(await line("10")), 2)
+    assert.equal((await line("50.01")).low, false)
+    assert.equal((await line("10.01")).low, true)
+    assert.equal(s.quotaLevel(await line("10.01")), 1)
+  })
+
+  it("grades a USD DeepSeek balance at the fallback rate", async () => {
+    const line = async (total) =>
+      (await s.fetchQuota({ deepseek: "k" }, { fetchImpl: fakeFetch({ [DEEPSEEK]: ok({ balance_infos: [{ currency: "USD", total_balance: total }] }) }).impl })).deepseek
+    // 5 USD ≈ 36 CNY: warning; 1 USD ≈ 7.2 CNY: danger.
+    assert.equal(s.quotaLevel(await line("5")), 1)
+    assert.equal(s.quotaLevel(await line("1")), 2)
+    assert.equal((await line("10")).low, false)
   })
 
   it("reports DeepSeek as unavailable", async () => {
@@ -355,7 +375,7 @@ describe("quota", () => {
       const state = await s.fetchQuota({ deepseek: "k" }, { fetchImpl: fakeFetch({ [DEEPSEEK]: fail(status) }).impl })
       assert.equal(state.deepseek, undefined)
       assert.equal(state.status.deepseek, "gone", `HTTP ${status}`)
-      assert.deepEqual(state.errors, [])
+      assert.ok(state.errors.length === 1 && state.errors[0].startsWith("deepseek: gone: HTTP "))
     }
   })
 
@@ -462,7 +482,7 @@ describe("quota", () => {
     for (const code of [401, 1000, 1001, 1003, 1005, 1309, "401"]) {
       const state = await s.fetchQuota({ zhipu: "k" }, { fetchImpl: fakeFetch({ [ZHIPU]: ok({ code }) }).impl })
       assert.equal(state.status.zhipu, "gone", `code ${code}`)
-      assert.deepEqual(state.errors, [])
+      assert.ok(state.errors.length === 1 && state.errors[0].startsWith("zhipu: gone: code "))
     }
   })
 
@@ -471,7 +491,7 @@ describe("quota", () => {
     assert.equal(state.zhipuFive, undefined)
     assert.equal(state.zhipuWeek, undefined)
     assert.equal(state.status.zhipu, "gone")
-    assert.deepEqual(state.errors, [])
+    assert.ok(state.errors.length === 1 && state.errors[0].includes("CREDIT_LIMIT"))
   })
 
   it("lets each provider fail on its own", async () => {
@@ -497,9 +517,10 @@ describe("quota", () => {
       zhipuWeek: undefined,
       minimaxFive: undefined,
       minimaxWeek: undefined,
+      minimaxBalance: undefined,
       at: 7,
       errors: [],
-      status: { deepseek: "none", zhipu: "none", minimax: "none" },
+      status: { deepseek: "none", zhipu: "none", minimax: "none", minimaxPayg: "none" },
     })
     assert.equal(fetch.calls.length, 0)
   })
@@ -638,7 +659,7 @@ describe("MiniMax M Plan quota", () => {
       const state = await s.fetchQuota({ minimax: "k" }, { fetchImpl: fakeFetch({ [MINIMAX]: ok({ base_resp: { status_code: code } }) }).impl, now: NOW })
       assert.equal(state.minimaxWeek, undefined)
       assert.equal(state.status.minimax, "gone", `code ${code}`)
-      assert.deepEqual(state.errors, [])
+      assert.ok(state.errors.length === 1 && state.errors[0].startsWith("minimax: gone: code "))
     }
   })
 
@@ -736,7 +757,7 @@ describe("MiniMax M Plan quota", () => {
     assert.equal(state.minimaxWeek, undefined)
     assert.equal(state.status.deepseek, "ok")
     assert.equal(state.status.minimax, "gone")
-    assert.deepEqual(state.errors, [])
+    assert.ok(state.errors.length === 1 && state.errors[0].includes("minimax: gone"))
   })
 })
 
@@ -752,6 +773,8 @@ describe("quota severity", () => {
   eq("the thresholds read the displayed percentage: 94.6% prints 95% and is danger", s.quotaLevel(line(94.6)), 2)
   eq("the thresholds read the displayed percentage: 79.6% prints 80% and warns", s.quotaLevel(line(79.6)), 1)
   eq("a window that prints 94% stays a warning", s.quotaLevel(line(94.4)), 1)
+  eq("a wallet's own severity wins over the percent rule", s.quotaLevel({ ...balance(true), severity: 1 }), 1)
+  eq("a danger wallet keeps danger", s.quotaLevel({ ...balance(true), severity: 2 }), 2)
 })
 
 describe("low provider count", () => {
@@ -762,11 +785,13 @@ describe("low provider count", () => {
   eq("the MiniMax 5-hour window never counts", s.lowProviderCount(state({ minimaxFive: line(true) })), 0)
   eq("two providers", s.lowProviderCount(state({ deepseek: line(true), minimaxWeek: line(true) })), 2)
   eq("all three providers", s.lowProviderCount(state({ deepseek: line(true), zhipuWeek: line(true), minimaxWeek: line(true) })), 3)
+  eq("the MiniMax wallet is counted separately", s.lowProviderCount(state({ minimaxWeek: line(true), minimaxBalance: line(true) })), 2)
+  eq("all four providers", s.lowProviderCount(state({ deepseek: line(true), zhipuWeek: line(true), minimaxWeek: line(true), minimaxBalance: line(true) })), 4)
 })
 
 describe("manual hide switch", () => {
   eq("nothing is hidden by default", [...s.hiddenProviders({})], [])
-  eq("parses names, aliases and separators", [...s.hiddenProviders({ OC_TASKBAR_HIDE: "DeepSeek, GLM;mm zai" })].sort(), ["deepseek", "minimax", "zhipu"])
+  eq("parses names, aliases and separators", [...s.hiddenProviders({ OC_TASKBAR_HIDE: "DeepSeek, GLM;mm zai" })].sort(), ["deepseek", "minimax", "minimaxPayg", "zhipu"])
   eq("ignores unknown names", [...s.hiddenProviders({ OC_TASKBAR_HIDE: "openai" })], [])
   eq("ignores inherited object properties", [...s.hiddenProviders({ OC_TASKBAR_HIDE: "constructor,toString,__proto__" })], [])
 
@@ -826,4 +851,232 @@ describe("MiniMax endpoint", () => {
       assert.equal(state.minimaxWeek?.percent, 5)
       assert.equal(fetch.calls[0].url, "https://www.minimax.io/v1/token_plan/remains")
     }))
+})
+
+const MINIMAX_BALANCE = "https://api.minimax.cn/account/query_balance"
+const balancePayload = (overrides = {}) => ({
+  base_resp: { status_code: 0, status_msg: "success" },
+  available_amount: "123.45",
+  cash_balance: "100.00",
+  voucher_balance: "23.45",
+  credit_balance: "0.00",
+  owed_amount: "0.00",
+  balance_alert_switch: false,
+  balance_alert_threshold: "",
+  ...overrides,
+})
+
+describe("MiniMax pay-as-you-go wallet", () => {
+  it("parses the account balance into a wallet line", async () => {
+    const fetch = fakeFetch({ [MINIMAX_BALANCE]: ok(balancePayload()) })
+    const state = await s.fetchQuota({ minimaxPayg: "k-payg" }, { fetchImpl: fetch.impl, now: NOW })
+    assert.equal(state.minimaxBalance?.short, "💰 MM ¥123.45")
+    assert.equal(state.minimaxBalance?.low, false)
+    assert.equal(state.status.minimaxPayg, "ok")
+    assert.equal(state.status.minimax, "none")
+    assert.equal(state.minimaxBalance?.at, NOW)
+    for (const part of ["可用 ¥123.45", "现金 ¥100.00", "代金券 ¥23.45", "信用 ¥0.00", "欠费 ¥0.00"]) assert.ok(state.minimaxBalance.detail.includes(part))
+    assert.equal(fetch.calls.length, 1)
+    assert.equal(fetch.calls[0].init.headers.Authorization, "Bearer k-payg")
+  })
+
+  it("grades the wallet: warn at 50 CNY, danger at 10 CNY or with an owed amount", () => {
+    const line = (overrides) => s.minimaxBalanceLine(balancePayload(overrides), NOW)
+    eq("above the warning threshold", line({ available_amount: "50.01" }).low, false)
+    eq("at the warning threshold", s.quotaLevel(line({ available_amount: "50" })), 1)
+    eq("below the warning threshold", s.quotaLevel(line({ available_amount: "10.01" })), 1)
+    eq("at the danger threshold", s.quotaLevel(line({ available_amount: "10" })), 2)
+    eq("negative balance", s.quotaLevel(line({ available_amount: "-3.5" })), 2)
+    eq("owed money is danger", s.quotaLevel(line({ owed_amount: "1.00" })), 2)
+  })
+
+  it("accepts numeric amounts and OC_TASKBAR_PAYG_LOW", () => {
+    const line = s.minimaxBalanceLine(balancePayload({ available_amount: 30 }), NOW, { OC_TASKBAR_PAYG_LOW: "20,5" })
+    assert.deepEqual(line.short, "💰 MM ¥30.00")
+    assert.deepEqual(line.low, false)
+    assert.deepEqual(s.paygThresholds({ OC_TASKBAR_PAYG_LOW: "20, 5" }), { warn: 20, danger: 5 })
+    assert.deepEqual(s.paygThresholds({ OC_TASKBAR_PAYG_LOW: "50" }), { warn: 50, danger: 10 })
+    assert.deepEqual(s.paygThresholds({ OC_TASKBAR_PAYG_LOW: "5,20" }), { warn: 50, danger: 10 })
+    assert.deepEqual(s.paygThresholds({}), { warn: 50, danger: 10 })
+    assert.deepEqual(s.paygLevel(50, { warn: 50, danger: 10 }), 1)
+  })
+
+  it("hides the wallet when the key is refused in the body (HTTP 200 + code 1004)", async () => {
+    for (const code of [1004, "1016", 1003, 2049]) {
+      const state = await s.fetchQuota(
+        { minimaxPayg: "k" },
+        { fetchImpl: fakeFetch({ [MINIMAX_BALANCE]: ok({ base_resp: { status_code: code, status_msg: "cookie is missing" } }) }).impl, now: NOW },
+      )
+      assert.deepEqual(state.minimaxBalance, undefined)
+      assert.deepEqual(state.status.minimaxPayg, "gone")
+      assert.ok(state.errors.length === 1 && state.errors[0].startsWith("minimaxPayg: gone: code "))
+    }
+  })
+
+  it("does not hide the wallet on the plan-only 2062 code", async () => {
+    const state = await s.fetchQuota(
+      { minimaxPayg: "k" },
+      { fetchImpl: fakeFetch({ [MINIMAX_BALANCE]: ok({ base_resp: { status_code: 2062, status_msg: "no subscription" } }) }).impl, now: NOW },
+    )
+    assert.deepEqual(state.status.minimaxPayg, "error")
+    assert.deepEqual(state.errors, ["minimaxPayg: code 2062"])
+  })
+
+  it("keeps the wallet through an unknown body code, HTTP failure or a body without a balance", async () => {
+    for (const response of [ok({ base_resp: { status_code: 1002 } }), fail(500), ok({ base_resp: { status_code: 0 } })]) {
+      const state = await s.fetchQuota({ minimaxPayg: "k" }, { fetchImpl: fakeFetch({ [MINIMAX_BALANCE]: response }).impl, now: NOW })
+      assert.deepEqual(state.minimaxBalance, undefined)
+      assert.deepEqual(state.status.minimaxPayg, "error")
+      assert.ok(state.errors.length === 1 && state.errors[0].startsWith("minimaxPayg: "))
+    }
+  })
+
+  it("merges the wallet channel on its own", () => {
+    const good = {
+      deepseek: undefined,
+      zhipuFive: undefined,
+      zhipuWeek: undefined,
+      minimaxFive: undefined,
+      minimaxWeek: undefined,
+      minimaxBalance: { label: "MiniMax PAYG", short: "💰 MM ¥123.45", detail: "", low: false, at: NOW },
+      at: NOW,
+      errors: [],
+      status: { deepseek: "none", zhipu: "none", minimax: "none", minimaxPayg: "ok" },
+    }
+    const failed = { ...good, minimaxBalance: undefined, at: NOW + 5000, errors: ["minimaxPayg: HTTP 500"], status: { ...good.status, minimaxPayg: "error" } }
+    const merged = s.mergeQuota(good, failed)
+    assert.deepEqual(merged.minimaxBalance?.short, "💰 MM ¥123.45")
+    assert.deepEqual(merged.at, NOW)
+    const goneState = { ...good, minimaxBalance: undefined, at: NOW + 9000, errors: [], status: { ...good.status, minimaxPayg: "gone" } }
+    assert.deepEqual(s.mergeQuota(good, goneState).minimaxBalance, undefined)
+  })
+
+  it("hides only the plan with mmplan and only the wallet with mmpayg", async () => {
+    const fetch = fakeFetch({ [MINIMAX]: ok(remains()), [MINIMAX_BALANCE]: ok(balancePayload()) })
+    const keys = { minimax: "k-plan", minimaxPayg: "k-payg" }
+    const planHidden = await s.fetchQuota(keys, { fetchImpl: fetch.impl, now: NOW, env: { OC_TASKBAR_HIDE: "mmplan" } })
+    assert.deepEqual(planHidden.status.minimax, "none")
+    assert.deepEqual(planHidden.status.minimaxPayg, "ok")
+    assert.deepEqual(planHidden.minimaxWeek, undefined)
+    assert.ok(planHidden.minimaxBalance)
+    assert.deepEqual(fetch.calls.length, 1)
+    const paygHidden = await s.fetchQuota(keys, { fetchImpl: fetch.impl, now: NOW, env: { OC_TASKBAR_HIDE: "mmpayg" } })
+    assert.deepEqual(paygHidden.status.minimax, "ok")
+    assert.deepEqual(paygHidden.status.minimaxPayg, "none")
+    assert.ok(paygHidden.minimaxWeek)
+    assert.deepEqual(paygHidden.minimaxBalance, undefined)
+    const bothHidden = await s.fetchQuota(keys, { fetchImpl: fetch.impl, now: NOW, env: { OC_TASKBAR_HIDE: "mm" } })
+    assert.deepEqual(bothHidden.status.minimax, "none")
+    assert.deepEqual(bothHidden.status.minimaxPayg, "none")
+  })
+
+  it("reads the balance endpoint override and refuses plain http", () => {
+    assert.deepEqual(s.minimaxBalanceUrl({}), MINIMAX_BALANCE)
+    assert.deepEqual(s.minimaxBalanceUrl({ OC_TASKBAR_MINIMAX_BALANCE_URL: "https://example.com/bal" }), "https://example.com/bal")
+    assert.deepEqual(s.minimaxBalanceUrl({ OC_TASKBAR_MINIMAX_BALANCE_URL: "http://example.invalid/bal" }), MINIMAX_BALANCE)
+  })
+})
+
+describe("MiniMax credential channels", () => {
+  it("keeps the plan channel on plan credentials only", () =>
+    withEnv({}, async () => {
+      const keys = await s.readProviderKeys(credentials([{ integrationID: "minimax-cn", active: true, value: { type: "key", key: "payg" } }]))
+      assert.deepEqual(keys.minimax, undefined)
+      assert.deepEqual(keys.minimaxPayg, "payg")
+    }))
+  it("uses the pay-as-you-go credential for the wallet and the plan one for the plan when both exist", () =>
+    withEnv({}, async () => {
+      const keys = await s.readProviderKeys(
+        credentials([
+          { integrationID: "minimax-cn-coding-plan", active: true, value: { type: "key", key: "plan" } },
+          { integrationID: "minimax-cn", active: true, value: { type: "key", key: "payg" } },
+        ]),
+      )
+      assert.deepEqual(keys.minimax, "plan")
+      assert.deepEqual(keys.minimaxPayg, "payg")
+    }))
+  it("prefers the first entry matching the plan regex when several plan credentials exist", () =>
+    withEnv({}, async () => {
+      const keys = await s.readProviderKeys(
+        credentials([
+          { integrationID: "minimax-cn-coding-plan", active: false, value: { type: "key", key: "plan-old" } },
+          { integrationID: "minimax-cn-token-plan", active: true, value: { type: "key", key: "plan-new" } },
+        ]),
+      )
+      assert.deepEqual(keys.minimax, "plan-old")
+    }))
+  it("uses the plan key for the wallet when no pay-as-you-go credential exists", () =>
+    withEnv({}, async () => {
+      const keys = await s.readProviderKeys(credentials([{ integrationID: "minimax-cn-coding-plan", value: { type: "key", key: "plan" } }]))
+      assert.deepEqual(keys.minimax, "plan")
+      assert.deepEqual(keys.minimaxPayg, "plan")
+    }))
+  it("falls back to MINIMAX_API_KEY for both channels", () =>
+    withEnv({ MINIMAX_API_KEY: "env" }, async () => {
+      const keys = await s.readProviderKeys(undefined)
+      assert.deepEqual(keys.minimax, "env")
+      assert.deepEqual(keys.minimaxPayg, "env")
+    }))
+})
+
+describe("MiniMax subscription expiry", () => {
+  it("treats an empty or foreign model_remains as gone, not as a transient error", async () => {
+    for (const payload of [{ base_resp: { status_code: 0 }, model_remains: [] }, { model_remains: [{ model_name: "video", current_weekly_remaining_percent: 10 }] }]) {
+      const state = await s.fetchQuota({ minimax: "k" }, { fetchImpl: fakeFetch({ [MINIMAX]: ok(payload) }).impl, now: NOW })
+      assert.deepEqual(state.status.minimax, "gone")
+      assert.deepEqual(state.minimaxWeek, undefined)
+      assert.ok(state.errors.length === 1 && state.errors[0].includes("no general model_remains"))
+    }
+  })
+  it("hides both windows once the end times are in the past", async () => {
+    const past = NOW - 24 * 3_600_000
+    const state = await s.fetchQuota(
+      { minimax: "k" },
+      { fetchImpl: fakeFetch({ [MINIMAX]: ok(remains({ end_time: past, weekly_end_time: past, remains_time: 1, weekly_remains_time: 1 })) }).impl, now: NOW },
+    )
+    assert.deepEqual(state.status.minimax, "gone")
+    assert.deepEqual(state.minimaxFive, undefined)
+    assert.deepEqual(state.minimaxWeek, undefined)
+    assert.ok(state.errors.length === 1 && state.errors[0].includes("windows expired"))
+  })
+  it("drops one expired window but keeps a live one", () => {
+    const past = NOW - 3_600_000
+    const lines = s.minimaxLines(remains({ end_time: past }), NOW)
+    assert.deepEqual(lines.five, undefined)
+    assert.equal(lines.week?.percent, 5)
+    const other = s.minimaxLines(remains({ weekly_end_time: past }), NOW)
+    assert.ok(other.five)
+    assert.deepEqual(other.week, undefined)
+  })
+  it("keeps a window through the 15 minute grace period", () => {
+    const lines = s.minimaxLines(remains({ weekly_end_time: NOW - 10 * 60_000 }), NOW)
+    assert.ok(lines.week)
+  })
+})
+
+describe("cost split and model labels", () => {
+  const today = {
+    cost: 3,
+    tokens: 0,
+    calls: 0,
+    models: [
+      { provider: "deepseek", model: "deepseek-flash", tokens: 1, cost: 0.1 },
+      { provider: "zhipuai-coding-plan", model: "glm-5.4", tokens: 1, cost: 0.2 },
+      { provider: "minimax-cn-coding-plan", model: "MiniMax-M4", tokens: 1, cost: 0.6 },
+      { provider: "minimax-cn", model: "MiniMax-M4", tokens: 1, cost: 0.4 },
+    ],
+  }
+  eq("splits MiniMax plan and pay-as-you-go cost by provider", s.minimaxCostSplit(today), { plan: 0.6, payg: 0.4 })
+  eq("handles a missing day", s.minimaxCostSplit(undefined), { plan: 0, payg: 0 })
+  eq("shortens MiniMax model ids", s.shortModel({ providerID: "minimax-cn", id: "MiniMax-M4" }), "M4")
+  eq("strips vendor namespaces", s.shortModel({ providerID: "zhipuai-coding-plan", id: "glm/glm-5.4" }), "GLM-5.4")
+  eq("keeps other model ids", s.shortModel({ providerID: "deepseek", id: "deepseek-flash" }), "deepseek-flash")
+  eq("no model", s.shortModel(undefined), undefined)
+  eq("truncates a long model id to 13 code points plus ellipsis", s.shortModel({ providerID: "deepseek", id: "deepseek-flash-preview-123" }), "deepseek-flas…")
+  eq("plan channel tag", s.modelTag({ providerID: "minimax-cn-coding-plan", id: "MiniMax-M4", variant: "high" }), "M4#high·订阅")
+  eq("payg channel tag", s.modelTag({ providerID: "minimax-cn", id: "MiniMax-M4", variant: "max" }, { lang: "en" }), "M4#max·payg")
+  eq("no channel suffix for other providers", s.modelTag({ providerID: "zhipuai-coding-plan", id: "glm-5.4", variant: "max" }), "GLM-5.4#max")
+  eq("falls back to the provider default effort", s.modelTag({ providerID: "minimax-cn", id: "MiniMax-M4" }, { fallbackVariant: "high" }), "M4#high·算力")
+  eq("unknown effort is shown as -", s.modelTag({ providerID: "deepseek", id: "deepseek-flash" }), "deepseek-flash#-")
+  eq("full reference includes agent", s.modelFull({ providerID: "minimax-cn", id: "MiniMax-M4", variant: "high" }, "builder"), "minimax-cn/MiniMax-M4#high · builder")
 })

@@ -32,11 +32,11 @@ OpenCode V2 moved work into real background tasks. The UI can look idle while su
 
 | | |
 |---|---|
-| **Task monitor** | Live rows for background subagents, shells, persistent terminals and other root sessions. Click a row to expand the raw command or full title. |
+| **Task monitor** | Live rows for background subagents, shells, persistent terminals and other root sessions. Model-driven rows show model and effort live (`· M4#high·订阅`). Click a row to expand the raw command or full reference. |
 | **Readable labels** | Commands are classified into semantic labels with emoji (`🧪 Running tests`, `🔨 Building`, `📦 Installing`, `💾 Committing`, …). Subagent titles are shown as written. |
 | **Cross-location** | Shells are reconciled per `location`, so other project directories and worktrees are included — not just the default bucket. |
 | **Completion trail** | `✅ … · done` for 30 seconds after a task ends. A resumed session does not produce duplicate rows. |
-| **Usage statusline** | Context usage, session cost/tokens, today's cost/tokens, DeepSeek balance, GLM 5-hour/weekly windows, MiniMax M Plan weekly/5-hour windows, and git branch/file stats. |
+| **Usage statusline** | Context usage, session cost/tokens, today's cost/tokens, the active model and effort, **plans** (GLM 5-hour/weekly, MiniMax M Plan weekly/5-hour) and **pay-as-you-go** (DeepSeek and MiniMax balances) as two groups, and git branch/file stats. |
 | **Automatic language** | Chinese UI for CJK root-session titles, English otherwise; override with `OC_TASKBAR_LANG`. |
 | **Bilingual docs** | This README in English; full Chinese version at [README.zh-CN.md](README.zh-CN.md). |
 
@@ -95,6 +95,8 @@ The **📋 Background tasks** card shows one row per running unit:
 
 The **current tab's** root-session row is dimmed and does not notify; other sessions get the full treatment. Finished rows become `✅ … · done` for 30 seconds. The footer shows `🏃N +M✅` when the sidebar is collapsed.
 
+Main-session and subagent rows show the model and effort they are using right after their label (e.g. `· M4#high`; both MiniMax channels serve the same model id, so they add `·订阅` or `·算力`). The data comes from `session.step.started`, so it appears **when a step starts** — no need to open the subagent's tab or wait for it to finish — and `session.model.selected` / `session.agent.selected` update it immediately. Clicking the row shows the full `provider/model#variant · agent` reference.
+
 ### Subagent completion (opencode 2.3.0+)
 
 When a subagent goes idle, opencode delivers its report to the parent and deletes the durable job row almost immediately. oc-taskbar detects the running **generation** disappearing, paints the 30-second trail and sends **one** notification. `🎫 Unacked (N)` is only for reports whose delivery is stuck (a completed-but-unconsumed job row that persists): the entry is kept in local storage across restarts, clicking it opens the child session, and `/completed` manages the list (`m` ack, `o` open, `a` ack all; `/completed all` clears).
@@ -104,7 +106,7 @@ When a subagent goes idle, opencode delivers its report to the parent and delete
 | Command | What it does |
 |---|---|
 | `/statusline` | Toggle Context / session / today / quota / git / footer sections. Preferences persist. |
-| `/quota` | Quota details, today/month totals in CNY + USD, current FX rate, context and git state; forces a refresh. |
+| `/quota` | Plans / pay-as-you-go details, the active model, today/month totals in CNY + USD (MiniMax split into plan and pay-as-you-go lines), current FX rate, context and git state; forces a refresh. |
 | `/completed` | Manage stuck-report entries (`m` / `o` / `a`). |
 | `/completed all` | Ack every stuck-report entry. |
 
@@ -113,14 +115,16 @@ When a subagent goes idle, opencode delivers its report to the parent and delete
 - **🧠 Context** — context used / limit / percent from the latest assistant message; yellow at ≥80%, red at ≥95%.
 - **💬 Session** — family token total and `session.cost`; the `🤖` suffix counts **currently running** child sessions only (tokens/cost remain cumulative).
 - **📅 Today** — `session.stats` since local midnight, across **all projects and sessions** on this machine, including subagents; refreshed every 60 seconds and resets at midnight.
-- **Quota** — DeepSeek balance (`💠 DS ¥…`), GLM Coding Plan 5-hour/weekly windows, and MiniMax M Plan windows (`🚀 MM 周 N%`). Percentages are **used**; `/quota` shows used and remaining plus the reset time. The MiniMax 5-hour window appears in both the sidebar and `/quota` only once something has actually used it, because M4 consumes the weekly window only.
-- **Per-window colors** — every window is colored on its own: yellow from 80% used, red from 95%. A low DeepSeek balance is red; the MiniMax 5-hour window is informational and never colored. A window at 95% is red even when the other window of the same provider is still below 80%.
-- **Expired or cancelled subscriptions disappear** — a provider that reports no active subscription, or whose key is rejected, is not shown in the sidebar, the footer or `/quota`. It comes back by itself at the next refresh (5 minutes, or `/quota`). A transient failure (timeout, 5xx, unknown error code) still keeps the last good value.
+- **Model** — the model and effort the active session is about to use or is using (e.g. `M4#high·订阅`), shown even while idle.
+- **Plans** (colored heading `▌ 订阅`, one vendor per line) — GLM Coding Plan 5-hour/weekly windows and the MiniMax M Plan weekly window (`🚀MM 周 N%`, plus the 5-hour window once it has been used). Percentages are **used**; `/quota` shows used and remaining plus the reset time. The MiniMax 5-hour window appears in both the sidebar and `/quota` only once something has actually used it, because M4 consumes the weekly window only.
+- **Pay-as-you-go** (colored heading `▌ 算力`, one vendor per line) — DeepSeek balance (`💠 DS ¥…`) and MiniMax account balance (`💰 MM ¥…`, read from `api.minimax.cn/account/query_balance` with an ordinary pay-as-you-go key). `/quota` prints the breakdown (MiniMax: available = cash + voucher + credit − owed). A balance at or below ¥50 turns yellow, at or below ¥10 or with money owed turns red; `OC_TASKBAR_PAYG_LOW` overrides the pair.
+- **Per-window / per-balance colors** — every subscription window is colored on its own: yellow from 80% used, red from 95%; wallets follow the ¥50 / ¥10 rule; the MiniMax 5-hour window is informational and never colored. A window at 95% is red even when the other window of the same provider is still below 80%.
+- **Expired or cancelled subscriptions disappear** — a provider that reports no active subscription, whose key is rejected (MiniMax signals this in `base_resp.status_code`, even on HTTP 200), whose `model_remains` has no `general` window, or whose window reset times are more than 15 minutes in the past, is not shown anywhere: the sidebar's `订阅` heading and lines, the `/quota` lines, the "included in plan" labels and the footer warning all disappear. The pay-as-you-go group is unaffected. It comes back by itself at the next refresh (5 minutes, or `/quota`). A transient failure (timeout, 5xx, unknown error code) still keeps the last good value.
 - **⎇ Git** — branch, changed files, insertions/deletions.
 
 Amounts are **CNY by default in the Chinese UI** (`≈¥`), USD in the English UI. The USD/CNY rate is fetched live (jsDelivr `@fawazahmed0/currency-api`), refreshed every 6 hours, cached across restarts, and falls back to the last good rate and then `7.2`. Set `OC_TASKBAR_USD_CNY` to override. `/quota` always shows the original USD value and the current rate.
 
-M Plan is a subscription: the MiniMax share of the session/today/month figures is a catalog-price equivalent, not extra spend. Totals are unchanged, and `/quota` labels that share as included in the plan — but only when the subscription endpoint actually answered; a pay-as-you-go key is shown without the label.
+M Plan is a subscription: the MiniMax share of the session/today/month figures is a catalog-price equivalent, not extra spend. Totals are unchanged, and `/quota` splits MiniMax spend by provider: the plan provider (`…coding-plan`) is labeled as included in the plan, while the pay-as-you-go provider (`minimax-cn`) gets its own line labeled pay-as-you-go — real money is never described as included. The plan label only appears when the subscription endpoint actually answered.
 
 ### Notifications
 
@@ -139,12 +143,14 @@ When the sidebar is hidden, the composer footer shows only the compact essential
 | `OC_TASKBAR_LANG` | auto | `zh` or `en`; otherwise inferred from the root-session title. |
 | `OC_TASKBAR_USD_CNY` | live rate | Fixed USD→CNY rate; useful offline or for testing. |
 | `OC_TASKBAR_PROBE` | unset | Append diagnostic lines to this file (zero I/O when unset). |
-| `OC_TASKBAR_MINIMAX_URL` | official CN endpoint | Override the MiniMax quota endpoint; https only, plain HTTP is ignored. |
-| `OC_TASKBAR_HIDE` | unset | Hide quota providers by hand, e.g. `deepseek,zhipu,minimax` (aliases: `ds`, `glm`, `zai`, `bigmodel`, `mm`). |
+| `OC_TASKBAR_MINIMAX_URL` | official CN endpoint | Override the MiniMax M Plan quota endpoint; https only, plain HTTP is ignored. |
+| `OC_TASKBAR_MINIMAX_BALANCE_URL` | official CN endpoint | Override the MiniMax pay-as-you-go balance endpoint; https only, plain HTTP is ignored. |
+| `OC_TASKBAR_PAYG_LOW` | `50,10` | Pay-as-you-go balance warning thresholds in CNY: yellow at or below the first value, red at or below the second. |
+| `OC_TASKBAR_HIDE` | unset | Hide quota providers by hand, e.g. `deepseek,zhipu,minimax` (aliases: `ds`, `glm`, `zai`, `bigmodel`; `mm` hides both MiniMax channels, `mmplan` only the M Plan, `mmpayg` / `mmbalance` only the pay-as-you-go wallet). |
 
-Credential lookup prefers the active OpenCode credential-store entry, then environment variables: DeepSeek `DEEPSEEK_API_KEY`; Zhipu `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`; MiniMax `MINIMAX_API_KEY`. For MiniMax a plan credential (`…coding-plan` / `…token-plan`) wins over an active pay-as-you-go entry, because the quota endpoint only accepts subscription keys. Keys are used in memory only and are never logged. Quota requests time out after 8 seconds and are cached for 5 minutes; a provider that fails for a transient reason keeps its last good value, while a provider that reports no active subscription or rejects the key is hidden.
+Credential lookup prefers the active OpenCode credential-store entry, then environment variables: DeepSeek `DEEPSEEK_API_KEY`; Zhipu `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`; MiniMax `MINIMAX_API_KEY`. MiniMax has two channels: the **M Plan** channel only accepts a plan credential (`…coding-plan` / `…token-plan`) and otherwise falls back to `MINIMAX_API_KEY` — it never borrows a pay-as-you-go key, so it cannot read another account's subscription and hides as soon as the plan credential is gone; the **pay-as-you-go wallet** is account-wide, so the pay-as-you-go entry (e.g. `minimax-cn`) wins, then the plan entry, then `MINIMAX_API_KEY`. Keys are used in memory only and are never logged. Quota requests time out after 8 seconds and are cached for 5 minutes; a channel that fails for a transient reason keeps its last good value, while a channel that reports no active subscription or rejects the key is hidden.
 
-Quota keys are sent to exactly three hosts: `api.deepseek.com`, `open.bigmodel.cn` and `www.minimax.cn` (or the host of `OC_TASKBAR_MINIMAX_URL`). MiniMax quota requests add `Content-Type: application/json`; nothing else is sent.
+Quota and balance keys are sent to exactly these hosts: `api.deepseek.com`, `open.bigmodel.cn`, `www.minimax.cn` (M Plan windows, or `OC_TASKBAR_MINIMAX_URL`) and `api.minimax.cn` (pay-as-you-go balance, or `OC_TASKBAR_MINIMAX_BALANCE_URL`). MiniMax plan requests add `Content-Type: application/json`; nothing else is sent. `account/query_balance` is not in MiniMax's public inference docs (the documented `/v1/admin/balance` needs an Admin Key that ordinary users do not have), but it is the endpoint MiniMax's own CLI uses and a normal pay-as-you-go key returns 200; if it becomes unavailable the wallet is treated as a transient failure (last good value kept), never as expired.
 
 ## How it works
 
@@ -152,7 +158,8 @@ Quota keys are sent to exactly three hosts: `api.deepseek.com`, `open.bigmodel.c
 - **Subagents** — polls `experimental.job.list({kind:"subagent"})` every 10 seconds; background jobs are keyed by `childSessionID + started` generations. A running generation that disappears is a completion; completed rows that persist feed the stuck-report ledger.
 - **Root sessions** — uses the client's reactive `session.active` status; the current tab's root is dimmed.
 - **Terminals** — uses `experimental.persistentPty.list` and `persistent-pty.added/removed` events when the capability is present.
-- **Usage** — `session.message`, `session.stats`, `session.cost/family`, `vcs.status`, model catalog and credential store. No server-side changes.
+- **Model + effort** — subscribes to raw `session.step.started` / `session.model.selected` / `session.agent.selected` events and keys them by session in a module-level map; when no event has arrived it falls back to the session's own `model` / `agent` and the model catalog's default effort (`experimental.defaultVariant`).
+- **Usage** — `session.message`, `session.stats`, `session.cost/family`, `vcs.status`, model catalog, agent list and credential store. No server-side changes.
 
 ## Compatibility and limitations
 

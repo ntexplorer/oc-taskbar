@@ -32,11 +32,11 @@ OpenCode V2 把工作搬进了真后台任务：界面可能看起来静止，�
 
 | | |
 |---|---|
-| **任务监视** | 后台子代理、shell、持久终端、其他根会话各占一行。点击行可展开原始命令 / 完整标题。 |
+| **任务监视** | 后台子代理、shell、持久终端、其他根会话各占一行。模型任务行尾实时显示模型与 effort（`· M4#high·订阅`）。点击行可展开原始命令 / 完整引用。 |
 | **人类可读标签** | 命令按语义归类并配 emoji（`🧪 运行测试`、`🔨 构建项目`、`📦 安装依赖`、`💾 提交`……），子代理标题保持原样。 |
 | **跨 location** | 按 `location` 逐桶对账，其他项目目录、worktree 的 shell 也会出现，不再只盯默认桶。 |
 | **完成残影** | 任务结束后显示 `✅ … · 完成了` 30 秒；resume 的会话不会出现重复行。 |
-| **用量状态栏** | Context 占用、本会话金额/token、今日金额/token、DeepSeek 余额、GLM 5 小时/周窗口、MiniMax M Plan 周/5 小时窗口、git 分支与改动统计。 |
+| **用量状态栏** | Context 占用、本会话金额/token、今日金额/token、当前会话模型与 effort、**订阅**（GLM 5 小时/周、MiniMax M Plan 周/5 小时）与**算力**（DeepSeek、MiniMax 余额）两组、git 分支与改动统计。 |
 | **语种自适应** | 根会话标题是 CJK 时用中文界面，否则英文；`OC_TASKBAR_LANG` 可强制。 |
 | **双语文档** | 本文件为中文完整版；英文默认版见 [README.md](README.md)。 |
 
@@ -95,6 +95,8 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 
 [历史内容已脱敏]
 
+主会话与子代理行尾实时显示所用模型与 effort（如 `· M4#high`；两个 MiniMax 渠道的模型同名，额外标 `·订阅` 或 `·算力`）。数据来自 `session.step.started` 事件，**开始执行即出现**，不用切到对应标签页、也不用等结束；切换模型/代理（`session.model.selected` / `session.agent.selected`）立即更新。点击展开可看完整 `provider/model#variant · agent`。
+
 ### 子代理完成（opencode 2.3.0+）
 
 子代理空闲时，上游会立即把报告投递给父会话并删除持久 job 行。插件把「在跑的 job 代际消失」判定为一次完成，补 30 秒残影并只发**一次**通知。`🎫 未确认 (N)` 只保留**报告投递卡住**（completed-but-unconsumed 行长期存在）的条目：本地存储跨重启保留，点击行跳到子会话；`/completed` 管理（`m` 确认、`o` 打开、`a` 全部确认），`/completed all` 一键清空。
@@ -104,7 +106,7 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 | 命令 | 作用 |
 |---|---|
 | `/statusline` | 逐项开关 Context / 本会话 / 今日 / 配额 / Git / footer；偏好持久化。 |
-| `/quota` | 配额明细、今日/本月汇总（人民币 + USD 原值）、当前汇率、Context 与 git 状态；并强制刷新一次。 |
+| `/quota` | 「订阅套餐 / 算力按量」明细、当前会话模型、今日/本月汇总（人民币 + USD 原值，MiniMax 拆订阅内与算力两行）、当前汇率、Context 与 git 状态；并强制刷新一次。 |
 | `/completed` | 管理投递卡住的条目（`m` / `o` / `a`）。 |
 | `/completed all` | 确认全部条目。 |
 
@@ -113,14 +115,16 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 - **🧠 Context**：当前会话最近一条 assistant message 的已用 / 上限 / 百分比；≥80% 变黄，≥95% 变红。
 - **💬 本会话**：家族 token 汇总与 `session.cost`；`🤖` 只统计**当前运行中**的子代理（token/金额仍累计）。
 [历史内容已脱敏]
-- **配额**：DeepSeek 余额（`💠 DS ¥…`）、GLM Coding Plan 的 5 小时 / 周窗口百分比，以及 MiniMax M Plan 窗口（`🚀 MM 周 N%`）。百分比口径是**已用**；`/quota` 同时给出已用、剩余与重置时间。MiniMax 的 5 小时窗口在侧栏与 `/quota` 中都只在该窗口确实被消耗过之后才出现——M4 只消耗周额度。
-- **每个窗口各自变色**：已用 ≥80% 变黄、≥95% 变红；DeepSeek 余额低显示红色；MiniMax 的 5 小时窗口只作参考、永不变色。同一个 provider 的两个窗口互不影响——周窗口 95% 就是红，即使 5 小时窗口还没到 80%。
-- **订阅过期或退订后自动消失**：接口明确答复「没有生效中的订阅」或 Key 被拒的 provider，不在侧栏、footer、`/quota` 中显示；下一次刷新（5 分钟后，或执行 `/quota`）自动恢复。偶发失败（超时、5xx、未知错误码）仍保留上一次好值。
+- **模型**：当前会话即将/正在使用的模型与 effort（如 `M4#high·订阅`），空闲时也显示。
+- **订阅**（彩色标题 `▌ 订阅`，一行一个厂商）：GLM Coding Plan 的 5 小时 / 周窗口百分比、MiniMax M Plan 的周窗口（及用过的 5 小时窗口，`🚀MM 周 N%`）。百分比口径是**已用**；`/quota` 同时给出已用、剩余与重置时间。MiniMax 的 5 小时窗口在侧栏与 `/quota` 中都只在该窗口确实被消耗过之后才出现——M4 只消耗周额度。
+- **算力**（彩色标题 `▌ 算力`，一行一个厂商）：DeepSeek 余额（`💠 DS ¥…`）与 MiniMax 算力余额（`💰 MM ¥…`，来自 `api.minimax.cn/account/query_balance`，用普通按量 Key 即可读取）。`/quota` 给出明细（MiniMax：可用 = 现金 + 代金券 + 信用 − 欠费）。余额 ≤¥50 变黄、≤¥10 或欠费变红，`OC_TASKBAR_PAYG_LOW` 可改阈值。
+- **每个窗口 / 余额各自变色**：订阅窗口已用 ≥80% 变黄、≥95% 变红；算力余额按 ¥50 / ¥10 分黄红；MiniMax 的 5 小时窗口只作参考、永不变色。同一个 provider 的两个窗口互不影响——周窗口 95% 就是红，即使 5 小时窗口还没到 80%。
+- **订阅过期或退订后自动消失**：接口明确答复「没有生效中的订阅」或 Key 被拒（MiniMax 看响应体 `base_resp.status_code`，即使是 HTTP 200）、`model_remains` 里没有 `general` 窗口、或窗口重置时间已过去 15 分钟以上，该订阅相关的一切（侧栏「订阅」标题与行、`/quota` 行、「订阅内」标注、footer 告警）都不再显示；「算力」组不受影响。下一次刷新（5 分钟后，或执行 `/quota`）自动恢复。偶发失败（超时、5xx、未知错误码）仍保留上一次好值。
 - **⎇ Git**：当前分支、改动文件数、增删行数。
 
 中文界面默认人民币（`≈¥`），英文界面默认 USD。汇率实时获取（jsDelivr `@fawazahmed0/currency-api`），每 6 小时刷新，跨重启缓存，失败回退上次好值、再回退 `7.2`；`OC_TASKBAR_USD_CNY` 可强制覆盖。`/quota` 始终保留 `($…)` 原值并显示当前汇率。
 
-M Plan 是订阅制：本会话 / 今日 / 本月金额里的 MiniMax 部分是按量价折算的等值，不是额外支出。总额保持不变，`/quota` 会把这一部分标注为「订阅内」——仅当套餐接口确实应答时才标注，按量 Key 的真实支出不加标注。
+M Plan 是订阅制：本会话 / 今日 / 本月金额里的 MiniMax 部分是按量价折算的等值，不是额外支出。总额保持不变，`/quota` 按 provider 拆开 MiniMax 花费：套餐 provider（`…coding-plan`）标「订阅内」，算力 provider（`minimax-cn`）单独一行标「算力」——后者是真金白银的支出，不会被标成订阅内。订阅标注仅当套餐接口确实应答时才出现。
 
 ### 通知
 
@@ -139,12 +143,14 @@ M Plan 是订阅制：本会话 / 今日 / 本月金额里的 MiniMax 部分是�
 | `OC_TASKBAR_LANG` | 自动 | `zh` 或 `en`；否则根据根会话标题推断。 |
 | `OC_TASKBAR_USD_CNY` | 实时汇率 | 固定 USD→CNY 汇率；离线或测试时有用。 |
 | `OC_TASKBAR_PROBE` | 未设置 | 把诊断行追加到该文件（未设置时零 IO）。 |
-| `OC_TASKBAR_MINIMAX_URL` | 官方 CN 端点 | 覆盖 MiniMax 配额端点；只接受 https，http 会被忽略。 |
-| `OC_TASKBAR_HIDE` | 未设置 | 手动隐藏配额 provider，如 `deepseek,zhipu,minimax`（别名：`ds`、`glm`、`zai`、`bigmodel`、`mm`）。 |
+| `OC_TASKBAR_MINIMAX_URL` | 官方 CN 端点 | 覆盖 MiniMax M Plan 窗口端点；只接受 https，http 会被忽略。 |
+| `OC_TASKBAR_MINIMAX_BALANCE_URL` | 官方 CN 端点 | 覆盖 MiniMax 算力余额端点；只接受 https，http 会被忽略。 |
+| `OC_TASKBAR_PAYG_LOW` | `50,10` | 算力余额告警阈值（CNY）：低于等于第一个值变黄、第二个值变红。 |
+| `OC_TASKBAR_HIDE` | 未设置 | 手动隐藏配额 provider，如 `deepseek,zhipu,minimax`（别名：`ds`、`glm`、`zai`、`bigmodel`、`mm` 同时隐藏 MiniMax 两条通道；`mmplan` 只隐藏 M Plan；`mmpayg` / `mmbalance` 只隐藏算力余额）。 |
 
-凭证优先取 OpenCode credential store 中 active 的 provider 条目，缺失时回退环境变量：DeepSeek `DEEPSEEK_API_KEY`；智谱 `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`；MiniMax `MINIMAX_API_KEY`。MiniMax 会在 active 的按量条目之前优先选套餐条目（`…coding-plan` / `…token-plan`）——配额端点只接受订阅 Key。密钥只在内存中用于请求，不写日志。配额请求 8 秒超时、5 分钟缓存；偶发失败的 provider 保留上一次好值，明确答复「没有生效中的订阅」或 Key 被拒的 provider 则隐藏。
+凭证优先取 OpenCode credential store 中 active 的 provider 条目，缺失时回退环境变量：DeepSeek `DEEPSEEK_API_KEY`；智谱 `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`；MiniMax `MINIMAX_API_KEY`。MiniMax 分两条通道：**M Plan 窗口**只认套餐条目（`…coding-plan` / `…token-plan`），没有就回退 `MINIMAX_API_KEY`，不会拿按量 Key 顶替——避免误读别的账号的订阅，凭据删掉即隐藏；**算力余额**是账号级钱包，优先取按量条目（如 `minimax-cn`），其次套餐条目，最后 `MINIMAX_API_KEY`。密钥只在内存中用于请求，不写日志。配额请求 8 秒超时、5 分钟缓存；偶发失败的通道保留上一次好值，明确答复「没有生效中的订阅」或 Key 被拒的通道则隐藏。
 
-配额密钥只会发往三个域名：`api.deepseek.com`、`open.bigmodel.cn` 与 `www.minimax.cn`（或 `OC_TASKBAR_MINIMAX_URL` 指定的域名）。MiniMax 请求额外带 `Content-Type: application/json`，除此之外不发送任何内容。
+[历史内容已脱敏]
 
 ## 工作原理
 
@@ -152,7 +158,8 @@ M Plan 是订阅制：本会话 / 今日 / 本月金额里的 MiniMax 部分是�
 - **子代理**：每 10 秒轮询 `experimental.job.list({kind:"subagent"})`；后台 job 按 `childSessionID + started` 的代际索引。上一轮在跑、这一轮消失 = 一次完成；长期存在的 completed 行进入「投递卡住」账本。
 - **根会话**：读客户端响应式的 `session.active` 状态；当前 tab 的根会话淡显。
 - **终端**：能力存在时用 `experimental.persistentPty.list` 与 `persistent-pty.added/removed` 事件。
-- **用量**：`session.message`、`session.stats`、`session.cost/family`、`vcs.status`、模型目录与 credential store；不改服务端。
+- **模型 + effort**：订阅原始事件 `session.step.started` / `session.model.selected` / `session.agent.selected`，按 sessionID 记在模块级 Map；没有事件时回退会话自身的 `model` / `agent` 以及模型目录的默认 effort（`experimental.defaultVariant`）。
+- **用量**：`session.message`、`session.stats`、`session.cost/family`、`vcs.status`、模型目录、agent 列表与 credential store；不改服务端。
 
 ## 兼容性与已知限制
 
