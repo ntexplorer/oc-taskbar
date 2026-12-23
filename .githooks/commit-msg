@@ -10,9 +10,17 @@
 #   pwsh 7:              Set-Content -Encoding UTF8
 #   Windows PowerShell:  [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
 
+for tool in head od tr; do
+	if ! command -v "$tool" >/dev/null 2>&1; then
+		echo "commit-msg: '$tool' not found, the byte-order-mark check is skipped" >&2
+		exit 0
+	fi
+done
+
+# A UTF-16 mark on its own is two bytes, so match the bare pair as well.
 head_bytes="$(head -c 3 "$1" | od -An -tx1 | tr -d ' \n')"
 case "$head_bytes" in
-efbbbf | fffe?? | feff??)
+efbbbf | fffe?? | feff?? | fffe | feff)
 	echo "commit-msg: the message starts with a byte-order mark (UTF-8 BOM or UTF-16); rewrite it as UTF-8 without one." >&2
 	echo "  pwsh 7:              Set-Content -Encoding UTF8" >&2
 	echo "  Windows PowerShell:  [IO.File]::WriteAllText(\$p, \$s, [Text.UTF8Encoding]::new(\$false))" >&2

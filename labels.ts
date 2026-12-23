@@ -3,7 +3,9 @@
 // shown for shells and sub-agents. Pure functions and data only — nothing here
 // touches the host, the store, or the network, so `npm test` can import this
 // file directly. Moved verbatim from tui.tsx on 2026-12-23; the only change is
-// the `export` keyword. tui.tsx owns the language choice (see `lang` / `pack`).
+// the `export` keyword, on the declarations tui.tsx uses and on a few helpers
+// that are exported so the tests can reach them. tui.tsx owns the language
+// choice (see `lang` / `pack`).
 // ---------------------------------------------------------------------------
 // Localization. The display language follows the root session's title — the
 // host generates it from the user's first message, so it tracks the language
@@ -29,7 +31,7 @@ export function detectLang(text: string): Lang {
   return letters === 0 || han * 10 >= letters ? "zh" : "en"
 }
 
-export type ShellKey = "test" | "build" | "install" | "commit" | "sync" | "search" | "inspect" | "copy" | "move" | "http"
+type ShellKey = "test" | "build" | "install" | "commit" | "sync" | "search" | "inspect" | "copy" | "move" | "http"
 
 export type Pack = {
   readonly header: string

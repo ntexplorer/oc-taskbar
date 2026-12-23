@@ -1,7 +1,7 @@
 // Characterization tests for labels.ts: pins the current behavior of language
 // detection, the zh/en packs, shell classification and task labels.
 // Run with `npm test`. No dependencies: Node >= 22.18 imports the .ts module through type stripping.
-import test, { describe, it } from "node:test"
+import { describe, it } from "node:test"
 import assert from "node:assert/strict"
 import * as l from "../labels.ts"
 
@@ -173,6 +173,9 @@ describe("cleanTitle", () => {
     ["『调研』", "调研"],
     ['""', ""],
     ['"  "', ""],
+    ["「调研」", "调研"],
+    ["（审查）", "审查"],
+    ["-x-", "x"],
   ]
   for (const [title, expected] of cases) {
     it(`${JSON.stringify(title)} -> ${JSON.stringify(expected)}`, () => {
@@ -256,6 +259,9 @@ describe("describeShell", () => {
   it("cd prefix is skipped for classification", () => {
     const r = l.describeShell("cd app && npm test", "shell 1", fakePack())
     assert.strictEqual(r.label, "L-test", `input: "cd app && npm test"`)
+  })
+  it("semicolon separates segments like && does", () => {
+    assert.deepStrictEqual(l.describeShell("echo hi; npm test", "shell 1", fakePack()), { icon: "🧪", label: "L-test" }, `input: "echo hi; npm test"`)
   })
   it("bare cd never becomes the label", () => {
     assert.deepStrictEqual(l.describeShell("cd app", "shell 1", fakePack()), { icon: "💻", label: "RUN <cd>" }, `input: "cd app"`)
@@ -437,6 +443,18 @@ describe("PACKS and SHELL_ICON", () => {
     it("shell.run", () => assert.strictEqual(l.PACKS.zh.shell.run("npm"), "运行 npm"))
     it("shell.copyOne", () => assert.strictEqual(l.PACKS.zh.shell.copyOne("dst"), "复制 · dst"))
     it("shell.moveOne", () => assert.strictEqual(l.PACKS.zh.shell.moveOne("dst"), "移动 · dst"))
+    it("doneSuffix", () => assert.strictEqual(l.PACKS.zh.doneSuffix, " · 完成了"))
+    it("notifyJoin", () => assert.strictEqual(l.PACKS.zh.notifyJoin, "；"))
+    it("notifyDone", () => assert.strictEqual(l.PACKS.zh.notifyDone("npm test"), "✅ npm test 完成了"))
+    it("notifyAgents(3)", () => assert.strictEqual(l.PACKS.zh.notifyAgents(3), "✅ 3 个子代理完成了"))
+    it("notifyRoots(2)", () => assert.strictEqual(l.PACKS.zh.notifyRoots(2), "✅ 2 个主会话完成了"))
+    it("notifyShells(1)", () => assert.strictEqual(l.PACKS.zh.notifyShells(1), "✅ 1 个后台命令完成了"))
+    it("footer.tasks(2, 0) omits the done part", () => assert.strictEqual(l.PACKS.zh.footer.tasks(2, 0), "🏃2"))
+    it("status.unacked(2)", () => assert.strictEqual(l.PACKS.zh.status.unacked(2), "🎫 未确认 (2)"))
+    it("status.noQuota", () => assert.strictEqual(l.PACKS.zh.status.noQuota, "未找到可用的 DeepSeek / GLM / MiniMax 凭证"))
+    it("status.mPlanNote", () => assert.strictEqual(l.PACKS.zh.status.mPlanNote, "M Plan 为订阅制：金额按量价折算，订阅内不另行扣费"))
+    it("status.inPlan", () => assert.strictEqual(l.PACKS.zh.status.inPlan, "订阅内"))
+    it("status.inPlanMonth($1)", () => assert.strictEqual(l.PACKS.zh.status.inPlanMonth("$1"), "（含 M Plan 订阅内 $1）"))
   })
 
   describe("en literals", () => {
@@ -470,6 +488,18 @@ describe("PACKS and SHELL_ICON", () => {
     it("shell.run", () => assert.strictEqual(l.PACKS.en.shell.run("npm"), "Run npm"))
     it("shell.copyOne", () => assert.strictEqual(l.PACKS.en.shell.copyOne("dst"), "Copy · dst"))
     it("shell.moveOne", () => assert.strictEqual(l.PACKS.en.shell.moveOne("dst"), "Move · dst"))
+    it("doneSuffix", () => assert.strictEqual(l.PACKS.en.doneSuffix, " · done"))
+    it("notifyJoin", () => assert.strictEqual(l.PACKS.en.notifyJoin, "; "))
+    it("notifyDone", () => assert.strictEqual(l.PACKS.en.notifyDone("npm test"), "✅ npm test finished"))
+    it("notifyAgents(3)", () => assert.strictEqual(l.PACKS.en.notifyAgents(3), "✅ 3 subagents finished"))
+    it("notifyRoots(2)", () => assert.strictEqual(l.PACKS.en.notifyRoots(2), "✅ 2 sessions finished"))
+    it("notifyShells(1)", () => assert.strictEqual(l.PACKS.en.notifyShells(1), "✅ 1 background commands finished"))
+    it("footer.tasks(2, 0) omits the done part", () => assert.strictEqual(l.PACKS.en.footer.tasks(2, 0), "🏃2"))
+    it("status.unacked(2)", () => assert.strictEqual(l.PACKS.en.status.unacked(2), "🎫 unacked (2)"))
+    it("status.noQuota", () => assert.strictEqual(l.PACKS.en.status.noQuota, "No usable DeepSeek / GLM / MiniMax credential found"))
+    it("status.mPlanNote", () => assert.strictEqual(l.PACKS.en.status.mPlanNote, "M Plan is a subscription: amounts are pay-as-you-go equivalents, not extra charges"))
+    it("status.inPlan", () => assert.strictEqual(l.PACKS.en.status.inPlan, "in plan"))
+    it("status.inPlanMonth($1)", () => assert.strictEqual(l.PACKS.en.status.inPlanMonth("$1"), " (incl. $1 M Plan)"))
   })
 
   it("describeShell with the real zh pack", () => {

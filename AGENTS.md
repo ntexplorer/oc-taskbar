@@ -1,6 +1,6 @@
 # AGENTS.md — oc-taskbar
 
-本文件只放硬规则、命令和指针，每个会话和每个子代理都带着它。细节、历史和当前状态都在 `docs/`，见文末索引。
+本文件只放硬规则、命令和指针，每个会话和每个子代理都带着它。细节、历史和当前状态都在 `docs/`，见文末索引。收工只更新 `docs/handoff.md` 的「当前状态」，不往本文件追加。
 
 ## 使命
 
@@ -44,7 +44,7 @@
 
 部署：`robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，然后重启 TUI 再目测。
 
-提交：conventional commits。多行或含引号的提交说明用 `write` 工具写临时文件再 `git commit -F`；提交或 amend 之后确认 `git status` 干净再推送。在管道里匹配原生命令的中文输出之前，先把 `[Console]::OutputEncoding` 设为 UTF-8。推送前先过对抗审查。
+提交：conventional commits。新克隆先执行 `git config core.hooksPath .githooks`，启用提交说明的 BOM 检查。多行或含引号的提交说明用 `write` 工具写临时文件再 `git commit -F`；提交或 amend 之后确认 `git status` 干净再推送。在管道里匹配原生命令的中文输出之前，先把 `[Console]::OutputEncoding` 设为 UTF-8。推送前先过对抗审查。
 
 发布：改 `package.json` 版本和 `CHANGELOG.md`，提交，打 annotated tag，推送分支和 tag，`gh release create`。
 
@@ -56,6 +56,7 @@
 | 动某个通道，或查「为什么不显示」 | `docs/facts.md` 对应的事实，文首有目录 |
 | 改界面或配额口径 | `docs/facts.md` 的「设计决定」 |
 | 做回归验收，查没目测过的路径和候选 | `docs/handoff.md` |
+| 判断一件活派不派 `orchestrator` | `docs/handoff.md` 的「Orchestrator 适用性」 |
 | 跑探针、提交、发布、部署，或踩到 PowerShell、git 的坑 | `docs/workflow.md` |
 | 查上游 API 形态、Slot 表、Context 要点 | `docs/api-notes.md` |
 | 找某个决定或某个 bug 的来龙去脉 | `docs/progress.md` 按版本，`docs/snapshots.md` 按日期 |

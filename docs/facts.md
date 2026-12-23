@@ -10,6 +10,8 @@
 
 「事实全文」出自 2026-12-23 瘦身前的 AGENTS.md（`git show 67ee754:AGENTS.md`），各条按句拆成了段落，文字未改。
 
+原文里的指针对照：「技术进度」和「第 N 条」在 `docs/progress.md`，「接续指引」和验收清单在 `docs/handoff.md`，「开发工作流」「提交」「发布」在 `docs/workflow.md`，收工快照在 `docs/snapshots.md`。
+
 ## 目录
 
 - 事实 1｜仓库已迁移
@@ -214,7 +216,7 @@ TUI 只是客户端（`opencode attach <url>` 可重连运行中的服务器）�
 - 用户 cancel 的后台 job 也表现为「代际消失」，会显示成完成；接入 `experimental.job.updated` 的终态可解。（进度 10）
 - 子代理自己的后台 shell 没结束时没有做 descendants 二次探测，可能提前提醒。（进度 10）
 - 日语纯汉字会被判成 zh；emoji 没有降级开关。（进度 5）
-- `tui.tsx` 里剩下的 store、组件和副作用逻辑没有单测，靠探针和真实 TUI 目测。语种检测、文案包、shell 分类和标签这些纯函数 2026-12-23 起搬到了 `labels.ts`，有特征测试 `test/labels.test.mjs`。（进度 5、13）
+- `tui.tsx` 里剩下的 store、组件和副作用逻辑没有单测，靠探针和真实 TUI 目测。语种检测、文案包、shell 分类和标签这些纯函数 2026-12-23 起搬到了 `labels.ts`，有特征测试 `test/labels.test.mjs`。任务标题的截断由宿主负责，`labels.ts` 里没有截断函数；模型名的码点截断在 `statusline.ts` 的 `shortModel`，有用例。（进度 5、13）
 - 开启 `full_codemode` 后，Code Mode 脚本 job 不进任务栏。（事实 20）
 - MiniMax 旧路径的计数回退语义没有验证。（事实 21）
 - 配额接口失败时 `/quota` 完全静默，不易排查。

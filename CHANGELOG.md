@@ -6,8 +6,8 @@ Historical note: the `v0.1`–`v1.1.2` milestones predate consistent `package.js
 
 ## [Unreleased]
 ### Added
-- `scripts/probe.ps1`: the headless probe as a script. It starts the client, waits 14 seconds, cleans up only the processes it started, and prints one pass/fail verdict per check plus the number of leftover processes. It never echoes the probe log and does not print the day's cost, because this repository is public. Exit code 0 on pass, 1 on fail, 2 when the client could not be started.
-- Unit tests for the language detection, shell-command classification and label helpers in `labels.ts` (`test/labels.test.mjs`, 254 tests; 426 in total).
+- `scripts/probe.ps1`: the headless probe as a script. It starts the client, waits 14 seconds, cleans up only the processes it started, and prints one pass/fail verdict per check plus the number of leftover processes. It warns when the deployed copy differs from the repository, when a quota provider did not answer, or when another task finished during the probe; warnings do not change the exit code. It never echoes the probe log and does not print the day's cost or the quota error reasons, because this repository is public. Exit code 0 on pass, 1 on fail, 2 when the client could not be started.
+- Unit tests for the language detection, shell-command classification and label helpers in `labels.ts` (`test/labels.test.mjs`, 282 tests), plus two `shortModel` cases with emoji; 456 tests in total.
 - A `commit-msg` hook that rejects commit messages starting with a byte-order mark. Enable it with `git config core.hooksPath .githooks`.
 ### Changed
 - The pure label helpers moved verbatim from `tui.tsx` into `labels.ts` (language detection, the zh/en text packs, shell-command classification, the shell and sub-agent labels). `tui.tsx` imports them; no behavior change.

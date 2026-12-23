@@ -1073,6 +1073,8 @@ describe("cost split and model labels", () => {
   eq("keeps other model ids", s.shortModel({ providerID: "deepseek", id: "deepseek-flash" }), "deepseek-flash")
   eq("no model", s.shortModel(undefined), undefined)
   eq("truncates a long model id to 13 code points plus ellipsis", s.shortModel({ providerID: "deepseek", id: "deepseek-flash-preview-123" }), "deepseek-flas…")
+  eq("counts code points, not UTF-16 units: 14 code points with emoji stay whole", s.shortModel({ providerID: "deepseek", id: "ab😀cd😀ef😀gh😀ij" }), "ab😀cd😀ef😀gh😀ij")
+  eq("truncates by code points without splitting a surrogate pair", s.shortModel({ providerID: "deepseek", id: "ab😀cd😀ef😀gh😀ijk" }), "ab😀cd😀ef😀gh😀i…")
   eq("plan channel tag", s.modelTag({ providerID: "minimax-cn-coding-plan", id: "MiniMax-M4", variant: "high" }), "M4#high·订阅")
   eq("payg channel tag", s.modelTag({ providerID: "minimax-cn", id: "MiniMax-M4", variant: "max" }, { lang: "en" }), "M4#max·payg")
   eq("no channel suffix for other providers", s.modelTag({ providerID: "zhipuai-coding-plan", id: "glm-5.4", variant: "max" }), "GLM-5.4#max")
