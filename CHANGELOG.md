@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format is based on 
 Historical note: the `v0.1`–`v1.1.2` milestones predate consistent `package.json` version bumps (for example, the `v1.0` tag contains `"version": "0.0.1"`). Tag names follow the milestone names used in the project notes; `package.json` has been aligned from `v1.2.0` onward.
 
 ## [Unreleased]
+
+## [1.9.1] - 2026-12-23
+
+Maintenance release: nothing the plugin shows or does changes. It is internal refactoring, developer tooling and documentation.
+
 ### Added
 - `scripts/probe.ps1`: the headless probe as a script. It starts the client, waits 14 seconds, cleans up only the processes it started, and prints one pass/fail verdict per check plus the number of leftover processes. It warns when the deployed copy differs from the repository, when a quota provider did not answer, or when another task finished during the probe; warnings do not change the exit code. It never echoes the probe log and does not print the day's cost or the quota error reasons, because this repository is public. Exit code 0 on pass, 1 on fail, 2 when the client could not be started or the script itself failed. It keeps the 10 newest probe log sets in the temp directory and deletes older ones.
 - Unit tests for the language detection, shell-command classification and label helpers in `labels.ts` (`test/labels.test.mjs`, 284 tests), plus three `shortModel` cases with emoji; 459 tests in total.
