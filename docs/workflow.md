@@ -1,0 +1,93 @@
+# 开发工作流详档
+
+现行命令以 AGENTS.md「命令」为准。本文件是完整步骤、配方和踩过的坑，跑探针、提交、发布、部署，或遇到 PowerShell、git 的怪现象时读。各节正文是 2026-12-23 瘦身前 AGENTS.md「开发工作流」对应条目的原文（`git show 67ee754:AGENTS.md`），按句拆成了段落并加了小标题，文字未改；之后新增的做法写在各节开头的「现行」里。
+
+## 环境
+
+opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可用，见事实 24⑨——**升级 opencode 后先跑「基线三件套」再对比源码树**）；CLI 用 `opencode.cmd`，PowerShell 会拦截 .ps1（`npx` 同理用 `npx.cmd`）；Node v24.22.3（自带 TS 类型剥离，单测直接 import `statusline.ts`）；插件**不需要** npm i / node_modules（peer 依赖由宿主提供）；**网络**：GitHub 直连时好时坏——坏时 `Recv failure: Connection was reset` 或无输出挂起（2026-11-25 上午实遇），同日晚间系统代理关闭时又直连可用；失败再开代理重试，网络命令一律加硬超时（git 另设 `GIT_TERMINAL_PROMPT=0`）。fetch 是否成功看退出码与 `.git/FETCH_HEAD` 的内容，不看其 mtime（fetch 一开始就截断该文件）。
+
+### PowerShell 的坑
+
+**PowerShell**：插值字符串里的 `$(…)` 括号不配对会让整段脚本不执行（只报 exit 1、无输出）；未定义变量不报错、当空值继续跑（`- ((Get-Date) - $t0)` 当场抛错、丢一行输出）——格式化优先用 `-f`，脚本跑完先核对输出行数是否齐全。
+
+### 2026-12-04 同族新坑
+
+**2026-12-04 同族新坑**：①`Get-WmiObject Win32_Process` 的结果在管道里是 Deserialized 对象，`$_.ConvertToDateTime($_.CreationDate)` 报「找不到方法」——按启动时刻筛进程改用 `Get-CimInstance`（`CreationDate` 已是 DateTime）；
+
+②`node --test` 的输出在控制台里 `#` 会变乱码，`Select-String '^# tests'` 恒 0 命中——匹配不含 `#` 的模式（如 `tests \d+$`）
+
+## 部署与无头探针
+
+`robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，TUI 热重载；无头探针：`Start-Process opencode.cmd --print-logs [-c]` 重定向日志 + 12s 杀进程（2026-10-23 实测 taskkill /T 只杀 cmd 壳、opencode.exe 子进程泄漏——上午探针累计泄漏 16 个僵尸进程连着服务；清杀法：`Get-WmiObject Win32_Process -Filter "name='opencode.exe'" | Where-Object CommandLine -match '--print-logs' | ForEach-Object { Stop-Process $_.ProcessId -Force }`）（注意 dump 文本是会话内容回显 + 增量渲染拆 cell，**不可 grep 验证渲染**，用 OC_TASKBAR_PROBE 或真实终端）。
+
+### 2026-11-25 改进配方（实测 0 残留、不新建会话）
+
+**2026-11-25 改进配方（实测 0 残留、不新建会话）**：设 `$env:OC_TASKBAR_PROBE=<临时文件>` 后 `Start-Process opencode.cmd -ArgumentList '--print-logs' -WorkingDirectory <仓库> -RedirectStandardOutput/-RedirectStandardError <临时文件> -PassThru`，等 14s，再杀「cmd 壳 PID + 命令行含 `--print-logs`、不含本脚本特征且晚于启动时刻的进程」（排除自身进程祖先链）；2.4.1 下 `--print-logs` 连的是后台 `opencode.exe serve --service`，渲染 New session 屏但不建会话。探针文件每行带 ISO 时间戳，健康判据=`setup`、`store create #N`、`footer body`、`jobs N running=M`、`stats today cost=…`、`quota …=ok`、`commands statusline,quota,completed`。
+
+### 探针必须单独运行
+
+**探针必须单独运行**：与其他 shell 命令并行时，探针客户端里的插件实例会把它们的结束当成「后台任务完成」，发一条合并通知（2026-11-25 收工复跑实遇，`notify send n=2 ok=true`，可能响一声）；探针日志还会原样回显这些命令的全文，并行命令里别放敏感内容。收工清点后台任务时，可读探针的 `total=… agents=… terminals=…` 与 `jobs N running=M` 行作为服务端全景（`roots=1` 是当前会话自身，`shells` 含执行探针的那条命令本身）
+
+## 验证循环
+
+改 tui.tsx → **基线三件套**（① `npx.cmd --yes esbuild tui.tsx --bundle --packages=external --format=esm --jsx=automatic --jsx-import-source=@opentui/solid --outfile=<临时文件>`，v1.6.3 为 66.7 kb / 0 错误、v1.7.0 为 74.1 kb / 0 错误、v1.8.0 为 77.7 kb / 0 错误、v1.9.0 为 95.2 kb / 0 错误；
+
+② `npm test` = `node --test`，跑 `test/statusline.test.mjs`（v1.6.3 为 65 项、v1.7.0 为 95 项、v1.8.0 为 124 项、v1.9.0 为 172 项）；
+
+③ 上面的无头探针，v1.7.0 起健康判据里的配额行为 `quota ds=… glm=… mm=… mmHost=www.minimax.cn errors=…`，v1.8.0 起 `ds`/`glm`/`mm` 的取值是 `ok|none|gone|error`，v1.9.0 起行为 `quota ds=… glm=… mm=… mmPayg=… mmHost=… errors=…`）→ robocopy 同步 → 真实 TUI 看侧边栏 → 开个后台任务看计数变化。
+
+### 真实 TUI 目测的记录纪律
+
+[历史内容已脱敏]
+
+### 口径类判断别复制两份
+
+**口径类判断别复制两份**（2026-12-04：footer 漏了 GLM 周窗口；侧栏与 `/quota` 的「5h 已用才列」各写一份后漂移）——放 `statusline.ts` 纯函数并加单测，调用方只读函数
+
+## 发布
+
+[历史内容已脱敏]
+
+## 提交
+
+conventional commits（`feat(slot): ...`、`docs: ...`）；远程已建（2026-10-23）：`github.com/ntexplorer/oc-taskbar`（public，MIT）——提交后 `git push`；若 push 直连失败，按外部手册的 AGENTS.md 坑位 8 处置（等待自愈或 gh api 通道）；部署归外部手册步骤 8 管辖（clone + robocopy），其他终端照该步骤即装。
+
+### 坑：多行或含引号的提交说明
+
+**坑：多行/含引号 commit 消息别用 `git commit -m "..."`**——PowerShell 里 `\"` 不是转义（是给 cmd 的），消息会被截断成 pathspec 报错（2026-10-26 实测）；且 PowerShell 5.1 的 `Set-Content -Encoding UTF8` 带 BOM 会混入提交标题。正解：here-string 写临时文件 + **无 BOM** 写盘（`[IO.File]::WriteAllText($path, $msg, (New-Object System.Text.UTF8Encoding($false)))`）+ `git commit -F $path`；已混入 BOM 时 `git commit --amend -F`（重写文件去 BOM）+ `push --force-with-lease` 修复。
+
+### 2026-11-25 同族新坑
+
+**2026-11-25 同族新坑**：①`git commit --amend -F` 只提交暂存区——用编辑工具改完没 `git add` 就 amend，结果只换了提交说明、内容还留在工作区，还被推了上去（当天两个审查修正提交因此说明与内容错位，晚间经用户同意合并为一个并 `--force-with-lease`）；提交或 amend 之后必须确认 `git status` 干净，再推送。
+
+②在 pwsh 里拿 `git show HEAD:<path>` 的输出匹配中文恒为 0 命中（按控制台编码解码成乱码），据此判断「没提交进去」是错的——核对已提交内容用 blob 哈希（`git rev-parse HEAD:<path>` 对 `git hash-object <path>`）或用 read 工具读文件。
+
+③对抗审查要在推送之前做，先推后审只能靠追加提交修。
+
+### 提交邮箱
+
+[历史内容已脱敏]
+
+### 改写已推送的历史
+
+**改写已推送的历史**：合并或 amend 已推送的提交后用 `git push --force-with-lease`（远程在此期间有别人的新提交会拒绝）——之前 fetch 过就要写显式旧值：`git push --force-with-lease=refs/heads/main:<远程旧值> origin main`，否则租约等于远程现值、起不到保护作用；推送后用 `git ls-remote origin refs/heads/main` 核对（直连偶发超时，30 秒无返回就换 `gh api repos/ntexplorer/oc-taskbar/git/ref/heads/main --jq .object.sha`）。
+
+### 2026-11-25：合并审查修正提交的做法
+
+2026-11-25 晚合并审查修正提交的做法：`git commit-tree <旧树> -p <父提交> -F <说明文件>` 生成合并后的提交（文件树与原来两个提交叠加后的结果逐字节一致），再 `git reset --soft <新提交>` 把其后的收工文档改动留在暂存区，改完文档后重新提交；推送前先过对抗审查。
+
+### 历史重写（2026-12-22，已完成）
+
+**历史重写（2026-12-22）**：全历史 57 个提交与 19 个 tag 已重写，旧 commit hash 与旧 tag 对象均已变化；旧 hash 引用不再可解析（文档中已更新的 hash 除外）。
+
+### 历史重写坑（2026-12-22）
+
+[历史内容已脱敏]
+
+### 2026-12-04 同族新坑
+
+**2026-12-04 同族新坑**：①只改提交说明用 `git commit --amend --only -F <无 BOM 文件>`，工作区未暂存改动保持不动（改完确认 `git status` 仍是预期的未暂存列表）；
+
+②GitHub 直连不稳时 `git push` 间隔几秒重试，`git ls-remote` 同样会失败，远程 SHA 用 `gh api …/git/ref/heads/main --jq .object.sha` 核对；
+
+③本文件的收工快照行前缀是 `- **收工快照（日期）**：`（带粗体），edit / 脚本替换的锚点必须连 `**` 一起给。

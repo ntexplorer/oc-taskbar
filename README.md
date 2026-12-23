@@ -172,7 +172,7 @@ Quota and balance keys are sent to exactly these hosts: `api.deepseek.com`, `ope
 
 ## Development
 
-Project notes, verified upstream facts and acceptance checklists live in [AGENTS.md](AGENTS.md); data-source notes are in [docs/api-notes.md](docs/api-notes.md).
+Development rules and commands live in [AGENTS.md](AGENTS.md). Verified upstream facts (`docs/facts.md`), the handoff state and acceptance checklists (`docs/handoff.md`), workflow details (`docs/workflow.md`) and the history by version and date (`docs/progress.md`, `docs/snapshots.md`) are under [docs/](docs/); data-source notes are in [docs/api-notes.md](docs/api-notes.md).
 
 ```bash
 # Fast syntax/bundle check (no node_modules required; peer deps are external)

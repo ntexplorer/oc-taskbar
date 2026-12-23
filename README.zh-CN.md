@@ -172,7 +172,7 @@ M Plan 是订阅制：本会话 / 今日 / 本月金额里的 MiniMax 部分是�
 
 ## 开发
 
-已验证事实、技术路径、验收清单在 [AGENTS.md](AGENTS.md)；数据源笔记在 [docs/api-notes.md](docs/api-notes.md)。
+开发规则与命令在 [AGENTS.md](AGENTS.md)。已验证事实（`docs/facts.md`）、交接状态与验收清单（`docs/handoff.md`）、工作流细节（`docs/workflow.md`）、按版本与日期的历史（`docs/progress.md`、`docs/snapshots.md`）都在 [docs/](docs/) 下；数据源笔记在 [docs/api-notes.md](docs/api-notes.md)。
 
 ```bash
 # 快速语法/打包检查（不需要 node_modules；peer 依赖全部 external）

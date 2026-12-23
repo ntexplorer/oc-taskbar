@@ -80,3 +80,12 @@ export default Plugin.define({
 
 [历史内容已脱敏]
 - PowerShell 执行策略拦截 `.ps1`：CLI 一律用 `npm.cmd` / `opencode.cmd`
+
+## 参考链接
+
+原 AGENTS.md「参考」节的原文（`git show 67ee754:AGENTS.md`）。
+
+- 插件系统：https://zread.ai/sst/opencode/12-plugin-system
+- TUI 架构：https://zread.ai/sst/opencode/17-terminal-ui-tui
+- CLI 命令（plugin/service/attach）：https://zread.ai/sst/opencode/3-cli-commands
+- 外部手册：`外部手册`（本项目的立项背景记录在其 docs/PROGRESS.md 的待办 9 条目，是否已关闭以该仓为准）

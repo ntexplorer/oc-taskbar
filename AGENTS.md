@@ -1,97 +1,61 @@
-# AGENTS.md — oc-taskbar 开发启动文档
+# AGENTS.md — oc-taskbar
 
-本文件供 opencode 会话读取，是本项目的**单一事实源**：使命、已验证事实、技术路径、约束全在此。接手即读即开工，无需再问背景。
+本文件只放硬规则、命令和指针，每个会话和每个子代理都带着它。细节、历史和当前状态都在 `docs/`，见文末索引。
 
-## 项目使命
+## 使命
 
 为 opencode V2 的 TUI 开发**任务监视插件**：把当前在跑的 **subagent / 后台 shell / terminal** 数量与状态**常驻**显示在侧边栏（或状态栏徽标），替代「按 ↓ 展开三栏」的手动观测。解决「会话看起来结束了但后台还有任务在跑，不知道能不能关机」的判断难题（V1 底部 spinner 在 V2 后台任务化后失效）。
 
-[历史内容已脱敏]
+## 红线
 
-以下均为查证过的结论，可直接作为设计依据，不要重新猜：
+违反后不会报错，只会静默回归。括号里是 `docs/facts.md` 的事实编号，动相关代码前先读那一条。
 
-1. **仓库已迁移**：`sst/opencode` → `anomalyco/opencode`（默认分支 `dev`）。老文档里的路径以新仓库为准
-2. **TUI 架构**：SolidJS + `@opentui` GPU 加速渲染，代码在 monorepo 的 `packages/tui`
-3. **插件 API 现行形态**（旧 slots.tsx/runtime.tsx 已被重构掉）：`import { Plugin } from "@opencode/plugin/tui"`，`Plugin.define({ id, setup(context) })`；setup 里 `context.ui.slot({ append: "<path>", render: (props) => <C/> })`。参考样板 `packages/tui/src/feature-plugins/sidebar/mcp.tsx`
-4. **插件入口规则**（实测 2.1.x；**v2.2.0 起语义大变，2026-10-28 实锤并修复**）：TUI 入口 = 插件目录下的 `tui.ts(x)` 文件；JSX 需 `jsx: "preserve"` + `jsxImportSource: "@opentui/solid"`（宿主 Bun 现场转译）。**v2.2.0 起 package.json 参与入口判定**（`packages/plugin/src/host.ts` 的 `Host.resolve`）：本地目录 manifest 同时含 `name`+`exports` → 按 npm 包模式经 exports 解析各部件，server 入口尝试顺序 `["server", ""]`——**根导出 `.` 是 server 的兜底**；无 name+exports → 按目录根部约定文件名（`server`/`index`、`tui`、`rpc`、`gui-experimental.cjs/.js`）。本插件曾带 `"exports": { ".": "./tui.tsx" }` → 2.2.0 服务端把根导出当 server 入口 import tui.tsx → 服务端进程无 solid JSX 运行时，Bun 默认转译 import `react` → `Cannot find package 'react'`（err_599bedae，面板 Runtime: server / failed）。**修复（v1.2.1）：删 main+exports 回落约定文件名模式**；上游设计：TUI-only 目录在服务端 = `Plugin entrypoint not found` LoadError（module.test.ts 断言的预期行为），TUI 侧 discovery（`tui/src/plugin/discovery.ts`）自扫 `<config>/plugins/*` 装载 tui 部件。tui.tsx 零改动；对 2.1.x 双向兼容（源码推断、未实测；旧装载器只认文件，manifest 不参与）
-5. **装载机制**（实测，v2.1.x）：插件目录 = `<config>/plugins/*` 与 `<项目>/.opencode/plugins/*` 的子目录；CLI `opencode plugin add` 只收 npm/git 规格（`file:` 被拒），本地开发 = 直接把项目副本放进 plugins 目录（Windows 无符号链接权限时用 robocopy）；目录变更触发热重载（watch + reconcile）
-6. **peer 依赖由宿主提供**：solid-js、@opentui/*、@opencode/theme、`@opencode/plugin` 全部映射到宿主副本，插件目录**不需要 node_modules**
-7. **数据源现成**：`context.data.shell.list()`（只含在跑 shell，事件驱动维护）；子代理 = `data.session.list()` 里 parentID 非空且 `status(id)==="running"` 的会话；持久终端 = `context.client.experimental.persistentPty.list({sessionID})` + `persistent-pty.added/removed` 事件（需 `server.info().capabilities?.persistentPty !== false` 探测）——不需要新造数据层
-8. **侧边栏挂载点**：`routes/session/sidebar.tsx` 里 `<Slot path="sidebar.content" input={{sessionID}}>`；内置顺序 Context→MCP→Todo→Footer，外部插件 append 在后
-9. **渲染事实**（实测）：claim→resolve→render 全链路对自定义插件生效（prompt.footer 实证 render 被调用）；但**窄终端/无 tty 时 OpenTUI 不挂载 sidebar**，sidebar.content 的 claim 被 suppress——无头探针验证渲染必须换必挂载槽位或用真实终端
-10. **OpenTUI 生命周期陷阱**（实测，v1.0 头号 bug 源）：**onMount 对 slotted 插件组件永不触发**——初始化代码必须放组件体/setup 内联；且数据层 store 懒加载（shell/session 列表初始为空，事件只在 sync 后进来）——**挂载时必须 `data.shell.sync()` + `data.session.sync(root,{children:true})`，否则徽标恒零**
-11. **架构分权**：TUI 只是客户端（`opencode attach <url>` 可重连运行中的服务器）；后台任务挂在服务进程下，关 TUI 不死——本插件观测的就是服务端状态
-12. **Slot 组件随 input 变化整体重建**（2026-10-23 实测，v1.0 头号 bug）：切换 tab → sidebar Slot 的 input（sessionID）变化 → render 重新调用 → **组件实例被销毁重建**，实例内一切本地 state（signal、缓存、onCleanup 挂的事件订阅）随之丢失；而 prompt.footer 的 Slot 无 input，切 tab 不重建——曾致「sidebar 切 tab 后重置为 none、footer 却保留 (+N done)」。对策：任务跟踪全部放模块级 `createRoot` 单例 store（setup 时创建），组件退化为纯视图。已知开发期干扰：热重载重载模块会建第二个 store，旧 root 不 dispose——重启 TUI 前可能 probe 双行/通知双响
-13. **数据读取必须 sticky last-good**（对抗审查发现）：`data.shell.list()`/`session.list()` 瞬时抛错若 catch 成 `[]`，与「任务全部退出」不可区分 → 假完成风暴（误响通知+假残影 60s）。所有读取失败一律返回上次好值；`persistentPty.list` 失败保持旧列表不清空（误报完成比漏报危险——「能不能关机」判断场景）
-14. **内置 Todo 侧边栏与插件不冲突、语义互补**（2026-10-23 调研）：v2 有 `packages/tui/src/feature-plugins/sidebar/todo.tsx`，显示会话中**最近一次完成的 `todowrite` 工具调用**内容（`util/todo.ts` 的 `sessionTodos` findLast 解析，四态 `[ ] [•] [✓] [-]`，>2 项可 `onMouseDown` 折叠）。更新完全依赖模型自觉调工具——「执行中忘记勾完成」的 v1 痛点 v2 依旧。与 oc-taskbar：数据源不同（message 流 vs shell/session/pty 客观状态）、挂载不冲突（内置在 Slot 内部上方、插件 append 下方）、语义互补（todo=计划/主观可过期，taskbar=执行/客观实时）——插件恰好是 todo 不可信的解药
-[历史内容已脱敏]
-16. **shell 按 location 分桶，无参读取只见默认桶**（2026-11-06 源码实锤 v2.2.5，回溯 v2.1.0 即如此——非 2.2.x 回归，插件一直存在的盲区）：客户端数据层把 shell 存进 `store.location[locationKey([directory, workspaceID])].shell` 分桶，`shell.created/exited/deleted` 事件写入**事件自带 location** 的桶，而 `data.shell.list()` 无参只读 `defaultLocation()`（TUI 启动目录、无 workspaceID）那个桶——其他项目目录 / worktree / workspaceID location 的 shell 对插件**永久不可见且永不自愈**（`data.shell.sync()` 无参同样只刷默认桶；之前「跨 tab 任务 ✓」能过是因为当时所有 tab 同目录同桶）。服务端同构：`core/src/shell.ts` 的 `makeLocationNode` 按 location 实例化、`list({location})` 只返回本实例在跑命令；`server/src/event-feed.ts` SSE 广播**不按 location 过滤**（全 location 事件都到客户端，插件侧可订）。两个伴生坑：①数据层对无 location 的 shell 事件直接丢弃（handleEvent `if (!event.location) return`）②locationKey 是裸字符串比较，Windows 大小写/尾分隔符漂移会把同项目分裂成两个桶。对策（v1.3.0，进度 8）：插件自管 shell 通道——`data.on` 直订原始事件（payload：created=`{info}`、exited/deleted=`{id}`，envelope 顶层带 `location`）+ location 注册表（默认位置/事件/会话列表三路播种，键做 win32 归一化）+ 按桶 `client.shell.list({location})` 直连对账（60s tick + server.connected，脏计数防事件/对账竞态，单桶失败 sticky 保留）
-
-17. **opencode 2.3.0 子代理默认后台 + job 行毫秒级删除**（2026-11-14 源码实锤，tag v2.3.0，`packages/core/src/job.ts`、`job/list.ts`、`session/subagent-job.ts`）：子代理一律 `jobs.start({id: childSessionID, background: true, notificationID, run: execution.resume(child)})`；子会话空闲 → 结算事务写 outbox 行 → 向父会话投递 `<subagent …>` synthetic steer → `wake(parent)` → `completeBackground(notificationID)` **立即 `DELETE FROM JobTable`**。`JobList.read` 返回全部 JobTable 行 + 未被消费的后台 live 项；前台等待的 job 没有 notificationID / 行且 `!isBackgrounded` 被过滤——所以 `experimental.job.list({kind:"subagent"})` 只含后台子代理，正常完成行存活毫秒级，**completed-but-unconsumed 行只剩「投递卡住」语义**。同一 childSessionID 可同时有旧 completed 行 + 新 running 代际，快照必须按「代际 = childSessionID + started」索引，不能按 id。v1.4.0 的 `🎫 未确认` 因此收窄；正常完成改由「running 代际消失」检测（v1.5.0，进度 10）。伴生事实：TUI 内置插件开关在 `~/.config/opencode/cli.json` 的 `plugins`（`-<id>` 禁用），`opencode.jsonc` 的 `plugins` 只管服务端插件——v1.4.0 放错文件导致 Context 卡一直存在，v1.5.0 已迁移。另一个 2.3.0 坑：`context.keymap.layer` 不写 `mode` 时默认 `base`，而斜杠自动补全打开时会 `mode.push("autocomplete")`，`useCommands({visibility:"reachable"})` 只看当前模式——插件命令会在菜单打开瞬间全部不可见（表现为输入 `/quota` 显示「No matching commands」）。插件命令层必须 `mode: "global"`（v1.5.1 修复，headless probe 在模拟 autocomplete 模式下仍能列出三条命令）。
-
-18. **TUI 通知语义与命中重复的三个来源**（2026-11-14 源码实锤，`packages/tui/src/attention.ts`、`feature-plugins/system/notifications.ts`）：`context.attention.notify` 的通知默认 `when:"blurred"`（可选 `always`/`blurred`/`focused`），声音默认 `when:"always"`；`sound:false` 可完全静音，`config.attention` 是全局开关。内置 `opencode.notifications`：子代理会话结束**只播 `subagent_done` 声音、不弹通知**（`notification:false`）；根会话结束 `when:"blurred"` 弹通知 + `done` 声音；父会话被报告唤醒后再结束时又播一次根会话 `done`。所以插件若再发 `notification: always` + `subagent_done` 就是第三重声音/气泡。v1.6.0 策略：插件通知统一 `when:"blurred"`、2 秒窗口合并、子代理/根会话不发声（shell/terminal 每波一声）。**热重载**：宿主不 dispose 旧 store，旧轮询会继续通知——`globalThis.__ocTaskbarInstance` 记录代数，只有最新实例允许 `syncJobs/settleJob/remember/queueNotify`，旧实例全部 early-return（`store create #N` probe 可见代数）。
-19. **USD/CNY 显示汇率**（2026-11-14 实测）：`session.stats` 的 cost 始终是 provider 目录的 USD。显示层用 `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json` 的 `usd.cny`（带 date，国内可达）；装载时拉取、每 6 小时刷新，storage `fx` 缓存跨重启，失败回退 7.2，`OC_TASKBAR_USD_CNY` 可强制覆盖。中文界面默认 CNY（`≈¥`），英文 USD；`/quota` 同时保留 `($…)` 原值并显示汇率与更新时间。备用源：`latest.currency-api.pages.dev`、`open.er-api.com`（实测均可用，未接入，主源失败时回退缓存/常量）。
-[历史内容已脱敏]
-
-[历史内容已脱敏]
-
-[历史内容已脱敏]
-
-[历史内容已脱敏]
-
-[历史内容已脱敏]
-
-## 技术进度（v0.1 原型，四步）
-
-[历史内容已脱敏]
-2. **最小渲染** ✅：`tui.tsx` claim `sidebar.content`，setup 实测零报错；渲染链路经 `prompt.footer` 对照实验实证打通（见事实 9）
-3. **接数据** ✅ 代码 / 验收已关闭〔2026-11-25 随 ①–⑫；概括性关闭，部分项为暂视为通过，依据见接续指引〕：shell（data.shell.list）、subagent（session.list+status）、terminal（persistentPty.list+事件）三通道已实现，零任务时 dim 显示；实测「开任务→计数出现、任务完成→footer 保留 (+N done)」数据链已通（2026-10-23）；切 tab 重置 bug 已修（事实 12，store 单例化），「开任务→切 tab→侧边栏计数与残影不丢」的回归判据在接续指引 ⑥（随日常使用暂视为通过）
-4. **打磨** ✅ 代码 / 验收已关闭〔2026-11-25 随 ①–⑫；概括性关闭，部分项为暂视为通过，依据见接续指引〕（v1.0.1，2026-10-23 下午）：任务明细列表（点击展开）、完成保留 60s、零任务淡显、`attention.notify` 完成通知（storage 可关）、`prompt.footer` 紧凑徽标（sidebar 关闭时兜底）均已实现；v1.0.1 修复切 tab 状态重置（事实 12）+ 对抗审查加固（事实 13 等共 9 项，含 sticky last-good、data.on 防护、窄终端 subagent 兜底 hydrate、For 引用稳定）。真实 TUI 回归（含通知声音是否真响，probe 有成败记录）随日常使用暂视为通过；2.4.1 上于 2026-11-25 晚做过一轮短测，用户反馈通过（范围与未覆盖项见 `docs/snapshots.md` 的 2026-11-25 快照 ⑦）
-[历史内容已脱敏]
-6. **v1.2 第 4 通道「根会话忙碌」（2026-10-23 立项；2026-10-26 实现 ✅ 代码 / 验收已关闭〔2026-11-25 归档；对应 v1.2.1，属接续指引里的「前批已验收」〕）**：现有三通道观测不到根会话自身在跑——前台工具/MCP 调用挂起时任务栏恒零（用户 2026-10-23 实测：主会话 zread 卡死数分钟，任务栏始终「暂无任务」）。数据源：`data.session.list()` 中 parentID 为空且 `status(id)==="running"` 的根会话，默认排除当前 tab（slot input 的 sessionID；是否改为含当前会话 dim 显示，开发时定——「能不能关机」理论上需要完整性，但当前会话有 TUI spinner 可见）。显示：💬 + 会话 title（title 本就是自然语言，复用 labelCache/stable）；busy 语义对齐上游 session-tabs.tsx（running || pending 非 synthetic，首版保守只取 running）。与 tab 栏自带 busy 指示的冗余是有意为之（tab 指示太不显眼；且根会话在服务端跑，service stop/关机会杀——正是本插件使命）。工程约束沿用事实 10/12/13（挂载 sync、store 单例、sticky last-good）。验收：①任一**其他** tab 的主会话发起长任务（含挂起的 MCP 调用）→ 任务栏出现该会话行（当前 tab 默认排除，见上）②切 tab 计数保留 ③完成 ✓ 残影 60s ④「不重复计数」指同一工作单位只计一次——pty 终端与根会话属不同工作单位，💬 行与终端行并存不算重复。**开发前置实验**：实测 MCP 挂起时当前 tab 的 TUI spinner 是否持续显示（v1 教训：spinner 会失效），据此定夺「当前会话 dim 显示」还是维持排除。边界：根会话 title 未生成时（新会话首任务在跑）用兜底标签（参照 v1.1 fallbackLang 兜底思路）。**落地记录（2026-10-26）**：用户拍板含当前 tab——当前 tab 的 💬 行 **dim（muted）显示**、完成**不留残影不响通知**（否则每次问答结束都响一声，纯噪音）；其他 tab 完整待遇（残影 60s + 通知）。实现：`activeRoot` memo（activeSession 经 parentID 上溯族根）判定「当前」；dim 烘焙进 `TaskItem.dim` 并加入 `stable()` 比较字段（切 tab 换引用重建行属预期，expanded 态随 tab 重置可接受）；footer 徽标计数**排除 dim 行**（前台工作不算后台任务；running=0 且 done=0 时整行隐藏——顺带修复 dim-only 时误显「✅ 0 个刚完成」的边角）；busy 首版只取 running；title 未生成 → `rootBusy` 兜底（zh「主会话进行中」/ en「main session busy」）；`session.active` 断连自愈见事实 15，第 4 通道抗断连性天生好于 shell。前置实验（MCP 挂起时 spinner 可见性）因用户直接拍板 dim 而作废。**对抗审查加固（同日）**：💬 通知独立开关 `storage.store("notifyRoot")`（默认开——根会话每轮问答都完成一次，比 shell 通道天然吵，可单独静音）；README 补口径（侧栏计数含 dim 行、footer 不计）
-7. **断连自愈** ✅ 代码 / 验收已关闭〔2026-11-25 随 ①–⑫；概括性关闭，部分项为暂视为通过，依据见接续指引〕（v1.1.2，2026-10-26）：修复「侧栏偶发不显示在跑 shell、内置任务面板却显示」——根因=事实 15（SSE 断连丢事件 + 宿主重连不重拉 shell + 插件只 sync 一次）。对策：`server.connected` 触发全量重同步（shell / 已 hydrate 的 root families / 终端 / fallbackHydrate）+ 60s 兜底 poll（失败 sticky last-good 天然免疫）；断连幽灵行同治。验收法：重启 TUI → 开后台任务 → 断网或合盖几秒制造重连 → 重连后侧栏应自动补上该任务（probe 可见 `resync all (server.connected)` 行——**此行是主路径唯一运行时判据**，没有它=事件订阅静默失败只剩兜底）。**对抗审查加固（同日）**：60s 轮询从仅 shell+终端扩为含已 hydrate root families（`data.session.sync(root,{children:true})`）——若 server.connected 订阅静默失败，这是 subagent 通道断连丢失的唯一兜底（roots 通道靠宿主 session.active 自愈幸免）；package.json 版本对齐 1.2.0（此前停在 1.1.1 与 README 矛盾）
-8. **v1.3.0 shell 通道跨 location（2026-11-06 实现 ✅ 代码 / 验收已关闭〔2026-11-25 随 ①–⑫；概括性关闭，部分项为暂视为通过，依据见接续指引〕）**：用户报「偶发 shell 运行中但侧栏无任务」，全机制排查（M1-M9 见当日会话）后实锤根因=事实 16（插件只读默认 location 桶）。重构 shell 通道：location 注册表（`data.location.default()` 种子 + `shell.*` 事件自带 location + `session.list()` 各会话 location 三路发现；桶键 win32 小写化+去尾分隔符归一，防路径漂移分裂）+ 自有 shell 注册表（`Map<shellID, entry>` 全局按 id 去重，`shell.created/exited/deleted` 原始事件直订——顺带绕开数据层对无 location 事件的丢弃）+ 按桶对账（`client.shell.list({location})` 全 ref 直连；新桶注册即拉、60s tick 与 server.connected 全量、脏计数丢弃过期响应防事件/对账竞态、单桶失败保留旧值）；**删除对 `data.shell.list()/sync()` 的一切依赖**（单一数据路径，下游标签/残影/通知/dim/footer 零改动）。esbuild 转译通过；验收判据=接续指引 ⑥（v1.3.0 的四项回归，暂视为通过）
-9. **v1.4.0 Issue #1 + 用量状态栏（2026-11-13/14 实现 ✅ 代码 / 验收已关闭〔2026-11-25 随 ①–⑫；概括性关闭，部分项为暂视为通过，依据见接续指引〕）**：
-   - **Issue #1 根因**：旧完成检测只对比 reactive `agents` 列表的 running→消失；后台子代理可能在进入客户端 store 前就完成（断连、快速完成、家族未 hydrate），列表 diff 从未看到它 → 无残影无通知，报告静默丢失。实验性 `client.experimental.job.list({kind:"subagent"})` 是服务端保留 completed-but-unconsumed job 的可靠通道（2.2.6 实测可用，headless probe `jobs 0`）。
-   - **实现**：10s 轮询 job 通道 + `jobChildHistory` 防与 session diff 双报；完成 job 写入持久账本 `storage.store("unacked")`（最多 20 条，确认记录保留 30 天），侧栏 `🎫 未确认 (N)` 行点击跳子会话；`/completed` 管理（`m` 确认 / `o` 打开 / `a` 全部），`/completed all` 一键清空；完成瞬间 `attention.notify({notification:{when:"always"}})` 作为第二通道（仍受 `notify` 开关约束）。
-   - **用量状态栏**：`statusline.ts` 纯函数（contextUsage / dailyStats / providerCost / gitStats / credential+env key 读取 / DeepSeek 余额 + 智谱 5h·周窗口解析与 sticky merge）。`tui.tsx` 内 `📊 用量` 卡（Context / 本会话 / 今日 / 配额 / Git 短行）、`prompt.footer` 极简兜底（任务数 + 未确认 + 低配额警告，不重复内置 context）、`/statusline` 偏好持久化、`/quota` 详情。数据源：`data.session.message.sync` + `data.location.model.list`、`data.session.cost/family`、`client.experimental.session.stats`、`client.vcs.status`、credential store 优先 + env 回退。
-   - **验证**：esbuild 打包通过；`statusline.ts` Node 单测通过（格式化 / context / stats / git / 双 provider 配额解析 / merge）；headless probe 实测 `jobs 0`、`stats today cost=…`、`quota ds=ok glm=ok`（真实 credential + 真实端点，未打印密钥）。
-   - **配置（v1.4.0 放错文件，v1.5.0 已修）**：v1.4.0 把 `"plugins": ["-opencode.sidebar.context"]` 写进 `~/.config/opencode/opencode.jsonc`（服务端配置，对 TUI 内置插件无效，2.3.0 实测 Context 卡仍显示）；v1.5.0 改到 TUI 配置 `~/.config/opencode/cli.json` 顶层（正确位置，`-<id>` 语法），并从 `opencode.jsonc` 移除旧行。插件不能用公开 API 关闭其他插件，README 已作为部署项记录。其他内置卡（MCP/Todo/SidebarFooter）保留。
-
-10. **v1.5.0 适配 opencode 2.3.0（2026-11-14 实现 ✅ 代码 / 验收已关闭〔2026-11-25 随 ①–⑫；概括性关闭，部分项为暂视为通过，依据见接续指引〕）**：2.3.0 起子代理默认后台，报告投递后 job 行立即删除（事实 17），v1.4.0「completed 行 → 🎫」在正常路径几乎永不触发，且 `jobChildHistory` + session diff 会漏掉完成通知。改动：①`jobGenKey(job)` = 子会话 + started，`settleJob` 统一两条完成路径（running 代际消失 / completed 行），`settledGens` 跨路径去重；②`syncJobs` 快照按代际 diff：上一轮 running、本轮同代际不存在 → 判完成，补 ✅ 残影 + 一次 `notification: always` 通知；completed 行仍写持久账本（投递卡住兜底）；③`jobTaskItem` 统一 running 行与残影 id（childSessionID），残影 `silent: true` 防通用通知双响；④`jobChildHistory` 改为 5 分钟时间窗 Map（直接跟进子会话不再被永久抑制）；⑤`stale` 过滤掉当前仍在跑的 id（resume 后不双行）；⑥内置 Context 卡关闭项从 `opencode.jsonc` 迁到 `cli.json` 并移除旧行；⑦v1.5.1：命令 keymap 层加 `mode: "global"`（否则斜杠菜单打开时命令被 autocomplete 模式过滤，`/quota`、`/statusline`、`/completed` 全部不可见）。esbuild 通过（60.8kb，0 错误）；headless probe 实测 `commands statusline,quota,completed`（含模拟 autocomplete 模式），插件 reconcile 无 LoadError。已知局限：用户 cancel 的后台 job 也表现为「代际消失」→ 会显示完成；子代理自身后台 shell 未结束时未做 descendants 二次探测（按上游报告语义可能提前提醒，避免误吞最终完成）。验收清单见「开发工作流 → 接续指引」。
-
-11. **v1.6.0 通知降噪 + 人民币显示（2026-11-14 实现 ✅ 代码 / 验收已关闭〔2026-11-25 随 ①–⑫；概括性关闭，部分项为暂视为通过，依据见接续指引〕）**：用户实测 3 个子代理每个弹 3 次通知、气泡排队 5 分钟才看到——根因是 v1.5.0/v1.5.1 连续 3 次 robocopy 热重载留下 3 个 store，且 `notification: always` + `subagent_done` 与内置通知重复。改动：①`queueNotify` 合并 2 秒窗口，按 kind 汇总成一条「✅ N 个子代理完成了」；②统一 `notification: {when:"blurred"}`（聚焦只看残影/footer）；③子代理/根会话 `sound:false`（内置已发声），shell/terminal 每波最多一声 `done`；④`globalThis.__ocTaskbarInstance` 代数守卫，旧实例不再 `remember/settleJob/syncJobs/queueNotify`；⑤`statusline.ts` 新增 `currencyFor` + `formatMoney`，中文默认 CNY、`≈` 标记；⑥`refreshFx` 拉 jsDelivr 汇率（6h TTL、5s 超时、storage `fx` 缓存、失败回退 7.2、`OC_TASKBAR_USD_CNY` 覆盖），侧栏与 `/quota` 改用 `money`/`moneyBoth`，`/quota` 加汇率行。esbuild 通过；汇率实测 6.671（2026-11-13）；验收项见接续指引。**v1.6.1 修复**：`money` 挂在 store 顶层，`StatusCard` 却把它当 `props.tasks.status` 的字段读（`s.money`），干净启动也崩 `s.money is not a function`；改为局部 `const money = (usd) => typeof props.tasks.money === "function" ? props.tasks.money(usd) : formatMoney(usd, "USD")`，旧代际 store 回退 USD。教训：给 store 加方法后，组件里先看 `s` 到底是 store 还是某个子对象。**v1.6.2**：`本会话` 的 `🤖` 从「累计家族子会话数」改为只统计 `data.session.status(...) === "running"` 的子代理（完成即归零；tokens/cost 仍累计）；`/statusline` 对话框改用本地 `draft` + `await setPref`，修复连续切换时 `✅/⬜` 与侧栏不一致；DeepSeek 配额 `short` 加 `DS`（`💠 DS ¥…`）。
-
-12. **v1.6.3 发布工程（2026-11-14 已发布 ✅ / ✅ 30s 残影 2026-11-25 用户概括确认）**：①完成残影 `RETAIN_MS` 60s→30s（shell/subagent/root/terminal 统一；历史 v1.0 记录保留 60s 不改写）；②README 改为英文默认 + `README.zh-CN.md` 完整中文版 + 语言切换；③新增 `assets/banner.svg` / `assets/banner.zh-CN.svg`、`CHANGELOG.md`（v0.1–v1.6.3）；④`package.json` 1.6.3 + repository/homepage/bugs/keywords（仍无 main/exports）；⑤GitHub 仓库补 description/topics；⑥全量 annotated tag `v0.1`–`v1.6.3` + GitHub Releases（旧版本标 Historical；v0.1–v1.0.1 的 package.json 当时为 0.0.1、v1.1.2 为 1.1.1，已在 CHANGELOG 说明）；⑦Issue #1 评论并关闭；⑧Social preview 上传（1280×640，`og:image` 已核对）并修复 banner 右侧状态点与「3 running」重叠；README 图片 URL 加 `?v=2` 绕过 Camo 缓存。验证：esbuild、statusline 单测、无头探针；SVG 用 sharp-cli 渲染检查；30s 残影 2026-11-25 经用户概括性反馈确认 ✓（未单独计时）。坑：SVG 右对齐文字（`text-anchor="end"`）的包围盒会与右侧状态点重叠，状态已由行文本表达，直接删点；GitHub README 图片有 Camo 缓存，改图后加 `?v=N`。
-[历史内容已脱敏]
-
-[历史内容已脱敏]
-
-[历史内容已脱敏]
-
-16. **v1.9.0 订阅/算力分组 + MiniMax 算力余额 + M Plan 到期隐藏 + 任务行实时模型/effort（2026-12-22 实现、部署并发布 ✅）**：用户三条需求——①GLM/DeepSeek/MiniMax M Plan/MiniMax 算力四者并存时正确显示订阅周额度与算力余额用量（算力参照 DeepSeek 现行规则）；②M Plan 未来到期后相关显示自动消失；③侧栏实时显示主会话与子代理所用模型 + effort（原来要等结束/进子代理标签页）。落地：侧栏用量卡改为「订阅」（GLM 5h/周、MM 周[+已用 5h]）与「算力」（DS、MM 余额）两组标题（订阅/算力标题均为正文白色 `text.base`）、每厂商一行、三处暗灰 `─` 细线分隔（顶部指标/订阅、算力末行/Git、Git/后台任务；订阅/算力不分隔）；`/quota` 分组 + MiniMax 花费拆「订阅内 / 算力」+ 模型行；`statusline.ts` 新增双通道取 Key（`minimax` plan-only / `minimaxPayg`）、`minimaxBalanceLine`/`minimaxBalanceUrl`、`paygThresholds`/`paygLevel`、`QuotaLine.severity`、`minimaxLines` 到期规则、`minimaxCostSplit`、`shortModel`/`modelTag`/`modelLine`/`modelFull`、`hiddenProviders` 新别名；`tui.tsx` 新增 `sessionModels` 事件映射 + `modelInfoFor/modelTagFor/modelLineFor/modelFullFor`、`TaskItem.model/full`、`TaskRow` 两行式（标题 + 不缩进灰色模型行，`wrapMode="none" truncate`）、`Divider` 细线、`StatusCard` 双组与 `🔮 模型` 行、`showQuota` 分组/拆分/模型行、探针 `mmPayg=`；单测 124 → 172 项；esbuild 95.2 kb / 0 错误；无头探针 `model events subscribed`、`quota ds=ok glm=ok mm=ok mmPayg=ok mmHost=www.minimax.cn errors=-`、`commands statusline,quota,completed`、无 LoadError、探针进程 0 残留。对抗审查（reviewer 因 M Plan 2056 供给失败 → 按量 `reviewer-api` 完成，台账 9/9）：修 P1×2（今日「订阅内」补 `mmPlan` 守卫、模型事件通道加探针判据）+ 10 项 P2（钱包失效码去 2062、阈值乱序回落、`wrapMode="none"`、`model` 偏好、ref 按值比较、agent 按 id/name 匹配、gone 原因入 errors、单测补 USD/截断/乱序/多套餐凭据），保留 3 项（无 `general` 仍判 gone 但留痕；展开态随模型切换重置接受；原主题色问题在随后的界面修订中改掉）。已推送 `origin/main`（代码两提交 `3500b34` + `ae92503` + 收工文档提交 + 发版文档提交），已创建 annotated tag `v1.9.0` 与 GitHub Release（latest），robocopy 部署（与 HEAD 逐字节一致）。验收与观察点见接续指引。
+1. `package.json` 不加 `main` / `exports`。2.2.0 起服务端会把根导出当 server 入口去加载 `tui.tsx`，插件随即加载失败。（事实 4）
+2. slotted 组件里 `onMount` 永不触发，初始化写在组件体或 setup 里；挂载时主动重同步 shell 与 session。（事实 10）
+3. 任务跟踪放模块级 `createRoot` 单例 store，组件只做视图。Slot 的 input 一变，例如切 tab，组件就整体重建。（事实 12）
+4. 数据读取失败一律返回上次好值，不许 catch 成 `[]`，那和「任务全部退出」分不开。（事实 13）
+5. shell 通道只走自有注册表、原始 `shell.*` 事件和按 location 分桶的对账，不用 `data.shell.list()` 或 `sync()`，它们只看得到默认桶。（事实 16）
+6. 断连后靠 `server.connected` 重同步，外加 60 秒兜底轮询。SSE 断连期间丢的事件不会重放。（事实 15）
+7. 热重载不会销毁旧 store。通知、结算、重同步只允许最新代数的实例执行。（事实 18）
+8. 插件通知统一 `when: "blurred"`，子代理和根会话 `sound: false`，2 秒窗口合并。内置通知已经发过一轮。（事实 18）
+9. 插件命令的 keymap 层必须写 `mode: "global"`，否则斜杠菜单一打开，命令就全部消失。（事实 17）
+10. job 快照按「代际 = childSessionID + started」索引，不按 job id。完成的 job 行只存活毫秒级。（事实 17）
+11. 配额接口出错不一定给 HTTP 错误码。只有白名单里的明确失效信号才隐藏 provider，其余保留上次好值；MiniMax 的拒绝要看响应体的 `base_resp.status_code`。（事实 23、24）
+12. 界面和口径的既定决定在 `docs/facts.md` 的「设计决定」里，要改先问用户。
+13. 口径只写一份：侧栏和 `/quota` 共用的判断放 `statusline.ts` 纯函数并配单测，调用方只读函数。
+14. TUI 内置插件的开关在 `~/.config/opencode/cli.json`；`opencode.jsonc` 的 `plugins` 只管服务端插件。（事实 17）
+15. 探针必须单独运行。robocopy 之后先重启 TUI 再验收。用户报显示异常时，先确认是否重启过 TUI。
 
 ## 约束
 
 - **公开仓库潜质**：不得写入任何密钥、账号、私人信息（本仓预期开源）
 - TypeScript + TSX；风格贴近上游（Effect-TS 生态、SolidJS 组件模式）
 - 原型阶段**不做 npm 发布**，本地路径装载即可；发布决策留给用户
-- 上游 opencode 迭代快，API 以实测为准：本文档的事实清单若与最新源码冲突，以源码为准并回写本文件
+- 上游 opencode 迭代快，API 以实测为准：`docs/facts.md` 若与最新源码冲突，以源码为准并回写该文件
 - **部署归外部手册管**：部署步骤在外部手册的步骤 8（clone + robocopy），由该仓自行维护；本仓只管插件本体，不复制部署步骤
 
-## 开发工作流
+## 命令
 
-[历史内容已脱敏]
-- **收工快照**：[历史快照已脱敏]
-- 环境：opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可用，见事实 24⑨——**升级 opencode 后先跑「基线三件套」再对比源码树**）；CLI 用 `opencode.cmd`，PowerShell 会拦截 .ps1（`npx` 同理用 `npx.cmd`）；Node v24.22.3（自带 TS 类型剥离，单测直接 import `statusline.ts`）；插件**不需要** npm i / node_modules（peer 依赖由宿主提供）；**网络**：GitHub 直连时好时坏——坏时 `Recv failure: Connection was reset` 或无输出挂起（2026-11-25 上午实遇），同日晚间系统代理关闭时又直连可用；失败再开代理重试，网络命令一律加硬超时（git 另设 `GIT_TERMINAL_PROMPT=0`）。fetch 是否成功看退出码与 `.git/FETCH_HEAD` 的内容，不看其 mtime（fetch 一开始就截断该文件）。**PowerShell**：插值字符串里的 `$(…)` 括号不配对会让整段脚本不执行（只报 exit 1、无输出）；未定义变量不报错、当空值继续跑（`- ((Get-Date) - $t0)` 当场抛错、丢一行输出）——格式化优先用 `-f`，脚本跑完先核对输出行数是否齐全。**2026-12-04 同族新坑**：①`Get-WmiObject Win32_Process` 的结果在管道里是 Deserialized 对象，`$_.ConvertToDateTime($_.CreationDate)` 报「找不到方法」——按启动时刻筛进程改用 `Get-CimInstance`（`CreationDate` 已是 DateTime）；②`node --test` 的输出在控制台里 `#` 会变乱码，`Select-String '^# tests'` 恒 0 命中——匹配不含 `#` 的模式（如 `tests \d+$`）
-- 装载：`robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，TUI 热重载；无头探针：`Start-Process opencode.cmd --print-logs [-c]` 重定向日志 + 12s 杀进程（2026-10-23 实测 taskkill /T 只杀 cmd 壳、opencode.exe 子进程泄漏——上午探针累计泄漏 16 个僵尸进程连着服务；清杀法：`Get-WmiObject Win32_Process -Filter "name='opencode.exe'" | Where-Object CommandLine -match '--print-logs' | ForEach-Object { Stop-Process $_.ProcessId -Force }`）（注意 dump 文本是会话内容回显 + 增量渲染拆 cell，**不可 grep 验证渲染**，用 OC_TASKBAR_PROBE 或真实终端）。**2026-11-25 改进配方（实测 0 残留、不新建会话）**：设 `$env:OC_TASKBAR_PROBE=<临时文件>` 后 `Start-Process opencode.cmd -ArgumentList '--print-logs' -WorkingDirectory <仓库> -RedirectStandardOutput/-RedirectStandardError <临时文件> -PassThru`，等 14s，再杀「cmd 壳 PID + 命令行含 `--print-logs`、不含本脚本特征且晚于启动时刻的进程」（排除自身进程祖先链）；2.4.1 下 `--print-logs` 连的是后台 `opencode.exe serve --service`，渲染 New session 屏但不建会话。探针文件每行带 ISO 时间戳，健康判据=`setup`、`store create #N`、`footer body`、`jobs N running=M`、`stats today cost=…`、`quota …=ok`、`commands statusline,quota,completed`。**探针必须单独运行**：与其他 shell 命令并行时，探针客户端里的插件实例会把它们的结束当成「后台任务完成」，发一条合并通知（2026-11-25 收工复跑实遇，`notify send n=2 ok=true`，可能响一声）；探针日志还会原样回显这些命令的全文，并行命令里别放敏感内容。收工清点后台任务时，可读探针的 `total=… agents=… terminals=…` 与 `jobs N running=M` 行作为服务端全景（`roots=1` 是当前会话自身，`shells` 含执行探针的那条命令本身）
-[历史内容已脱敏]
-[历史内容已脱敏]
-[历史内容已脱敏]
+改代码后必跑基线三件套，全绿才算改完：
 
-## 参考
+1. 构建：`npx.cmd --yes esbuild tui.tsx --bundle --packages=external --format=esm --jsx=automatic --jsx-import-source=@opentui/solid --outfile=<临时文件>`，要求 0 错误。
+2. 单测：`npm test`，要求全部通过。
+3. 探针：配方和健康判据在 `docs/workflow.md` 的「部署与无头探针」，单独运行。
 
-- 插件系统：https://zread.ai/sst/opencode/12-plugin-system
-- TUI 架构：https://zread.ai/sst/opencode/17-terminal-ui-tui
-- CLI 命令（plugin/service/attach）：https://zread.ai/sst/opencode/3-cli-commands
-- 外部手册：`外部手册`（本项目的立项背景记录在其 docs/PROGRESS.md 的待办 9 条目，是否已关闭以该仓为准）
+部署：`robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，然后重启 TUI 再目测。
+
+提交：conventional commits。多行或含引号的提交说明用 `write` 工具写临时文件再 `git commit -F`；提交或 amend 之后确认 `git status` 干净再推送。推送前先过对抗审查。
+
+发布：改 `package.json` 版本和 `CHANGELOG.md`，提交，打 annotated tag，推送分支和 tag，`gh release create`。
+
+## 索引
+
+| 要做什么 | 读哪里 |
+|---|---|
+| 接着上次的活干，看当前版本和待办 | `docs/handoff.md` 的「当前状态」 |
+| 动某个通道，或查「为什么不显示」 | `docs/facts.md` 对应的事实，文首有目录 |
+| 改界面或配额口径 | `docs/facts.md` 的「设计决定」 |
+| 做回归验收，查没目测过的路径和候选 | `docs/handoff.md` |
+| 跑探针、提交、发布、部署，或踩到 PowerShell、git 的坑 | `docs/workflow.md` |
+| 查上游 API 形态、Slot 表、Context 要点 | `docs/api-notes.md` |
+| 找某个决定或某个 bug 的来龙去脉 | `docs/progress.md` 按版本，`docs/snapshots.md` 按日期 |
