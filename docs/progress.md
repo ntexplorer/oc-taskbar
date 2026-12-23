@@ -4,7 +4,7 @@
 
 正文出自 2026-12-23 瘦身前 AGENTS.md 的「技术进度（v0.1 原型，四步）」一节（`git show 67ee754:AGENTS.md`），各条按句拆成了段落，文字未改。
 
-原文里的指针对照：「已验证事实」在 `docs/facts.md`，「接续指引」和验收清单在 `docs/handoff.md`，「开发工作流」「提交」「发布」在 `docs/workflow.md`，收工快照在 `docs/snapshots.md`。
+原文里的指针对照：「事实 N」「已验证事实」在 `docs/facts.md`；「第 N 条」是本文件的进度 N；「接续指引」和验收清单在 `docs/handoff.md`；「开发工作流」「提交」「发布」在 `docs/workflow.md`；收工快照在 `docs/snapshots.md`；「本文件」「本文档」指当时的 AGENTS.md。
 
 ## 目录
 

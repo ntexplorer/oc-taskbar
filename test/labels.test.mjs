@@ -176,6 +176,8 @@ describe("cleanTitle", () => {
     ["「调研」", "调研"],
     ["（审查）", "审查"],
     ["-x-", "x"],
+    ["'调研'", "调研"],
+    ["(审查)", "审查"],
   ]
   for (const [title, expected] of cases) {
     it(`${JSON.stringify(title)} -> ${JSON.stringify(expected)}`, () => {

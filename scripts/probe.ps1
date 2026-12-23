@@ -22,12 +22,19 @@
 #
 # Process kill filter (safety):
 #   cleanup stops only processes that carry --print-logs on the command line
-#   and are named opencode.exe or name opencode on their command line, were
-#   created at or after probe start, are not in the opencode.exe PID set
-#   captured before launch, are not the calling shell or any of its ancestors,
-#   and are not the current PowerShell process. The user's running TUI and
-#   service processes (opencode.exe) are therefore never touched. Any other
-#   process that merely carries --print-logs is left alone.
+#   and are named opencode.exe or have "opencode" anywhere on their command
+#   line (a plain case-insensitive substring match, so a probe run at the same
+#   time by someone else would be stopped too: run this alone), were created
+#   at or after probe start, are not in the opencode.exe PID set captured
+#   before launch, are not the calling shell or any of its ancestors, and are
+#   not the current PowerShell process. The user's running TUI and service
+#   processes (opencode.exe) are therefore never touched. Any other process
+#   that merely carries --print-logs is left alone.
+#
+# Temp files:
+#   each run writes probe-<timestamp>.log, .stdout.txt and .stderr.txt to
+#   %TEMP%\opencode. The two dumps are deleted after a clean pass. Only the
+#   10 newest probe-<timestamp> sets are kept; older files are deleted.
 #
 # Output:
 #   check lines start with [PASS] / [FAIL] / [WARN]; a WARN does not change
@@ -39,7 +46,7 @@
 param(
   [int]$Seconds = 14,
   [string]$WorkDir = (Split-Path -Parent $PSScriptRoot),
-  [string]$PluginDir = (Join-Path $env:USERPROFILE ".config\opencode\plugins\oc-taskbar")
+  [string]$PluginDir = $(if ($env:USERPROFILE) { Join-Path $env:USERPROFILE ".config\opencode\plugins\oc-taskbar" } else { "" })
 )
 
 $script:hasFail = $false
@@ -47,6 +54,13 @@ $script:hasWarn = $false
 $script:t0 = $null
 $script:before = @()
 $script:probeProc = $null
+
+# Any terminating error that no try block below catches still ends with PROBE FAIL.
+trap {
+  Write-Output ("[FAIL] probe crashed: {0}" -f (Format-CrashText -ErrorRecord $_))
+  Write-Output "PROBE FAIL (crashed)"
+  exit 2
+}
 
 function Write-Check {
   param([string]$Kind, [string]$Message)
@@ -92,7 +106,7 @@ function Get-AncestorPids {
 }
 
 function Test-IsProbeProcess {
-  param($Proc, $BeforeSet, $Ancestors)
+  param($Proc, $BeforeSet, $Ancestors, [switch]$UnknownDateCounts)
   $procId = [int]$Proc.ProcessId
   if ($procId -eq [int]$PID) { return $false }
   if ($BeforeSet.ContainsKey($procId)) { return $false }
@@ -100,12 +114,15 @@ function Test-IsProbeProcess {
   $cmdLine = [string]$Proc.CommandLine
   if (-not (Test-CommandLineHas -CommandLine $cmdLine -Needle '--print-logs')) { return $false }
   if ([string]$Proc.Name -ine 'opencode.exe') {
-    # Shells and runtimes only count when they also name opencode, so an
-    # unrelated process that merely carries the flag is never touched.
+    # Shells and runtimes only count when "opencode" is also a substring of
+    # their command line (case-insensitive), so an unrelated process that
+    # merely carries the flag is never touched.
     if ($cmdLine.IndexOf('opencode', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) { return $false }
   }
   $created = ConvertTo-ProcessDate -Value $Proc.CreationDate
-  if ($null -eq $created) { return $false }
+  # A process whose creation time cannot be read is never stopped. It is
+  # counted as leftover, though, so that a leak cannot stay invisible.
+  if ($null -eq $created) { return [bool]$UnknownDateCounts }
   if ($created -lt $script:t0) { return $false }
   return $true
 }
@@ -144,11 +161,12 @@ function Get-ResidualState {
   $newService = @()
   foreach ($proc in $all) {
     $procId = [int]$proc.ProcessId
-    if (Test-IsProbeProcess -Proc $proc -BeforeSet $beforeSet -Ancestors $ancestors) {
+    if (Test-IsProbeProcess -Proc $proc -BeforeSet $beforeSet -Ancestors $ancestors -UnknownDateCounts) {
       $residual += $procId
       continue
     }
-    if ([string]$proc.Name -ieq 'opencode.exe' -and -not $beforeSet.ContainsKey($procId)) {
+    $flagged = Test-CommandLineHas -CommandLine ([string]$proc.CommandLine) -Needle '--print-logs'
+    if ([string]$proc.Name -ieq 'opencode.exe' -and -not $flagged -and -not $beforeSet.ContainsKey($procId) -and -not $ancestors.ContainsKey($procId)) {
       # An opencode.exe without --print-logs that appeared since probe start is
       # the background service the client may have started. It is meant to keep
       # running, so it is reported, not counted as leftover.
@@ -158,14 +176,25 @@ function Get-ResidualState {
   return @{ Residual = $residual; NewService = $newService }
 }
 
+function Get-RuntimeNames {
+  param([string]$Dir)
+  # Everything the plugin loads at runtime sits in the plugin root: the
+  # TypeScript modules and package.json. Comparing the whole set means a new
+  # module cannot be missed.
+  if (-not (Test-Path -LiteralPath $Dir -PathType Container)) { return @() }
+  return @(Get-ChildItem -LiteralPath $Dir -File | Where-Object { $_.Extension -in @('.ts', '.tsx') -or $_.Name -eq 'package.json' } | ForEach-Object { $_.Name })
+}
+
 function Get-DeployedDiff {
   param([string]$Repo, [string]$Deployed)
   $diff = @()
-  foreach ($n in @('tui.tsx', 'labels.ts', 'statusline.ts', 'package.json')) {
+  $names = @(Get-RuntimeNames -Dir $Repo) + @(Get-RuntimeNames -Dir $Deployed)
+  $names = @($names | Select-Object -Unique)
+  foreach ($n in @($names)) {
     $a = Join-Path $Repo $n
     $b = Join-Path $Deployed $n
-    if (-not (Test-Path -LiteralPath $a -PathType Leaf)) { continue }
-    if (-not (Test-Path -LiteralPath $b -PathType Leaf)) { $diff += $n; continue }
+    if (-not (Test-Path -LiteralPath $a -PathType Leaf)) { $diff += ($n + " (only in the deployed copy)"); continue }
+    if (-not (Test-Path -LiteralPath $b -PathType Leaf)) { $diff += ($n + " (missing from the deployed copy)"); continue }
     if ((Get-FileHash -LiteralPath $a -Algorithm SHA256).Hash -ne (Get-FileHash -LiteralPath $b -Algorithm SHA256).Hash) { $diff += $n }
   }
   return $diff
@@ -225,6 +254,7 @@ if (-not (Test-Path -LiteralPath $WorkDir -PathType Container)) {
   exit 2
 }
 
+if (-not $env:TEMP) { throw "TEMP is not set" }
 $tempDir = Join-Path $env:TEMP "opencode"
 $tag = Get-Date -Format "yyyyMMdd-HHmmss-fff"
 $probeLog = Join-Path $tempDir ("probe-{0}.log" -f $tag)
@@ -294,7 +324,9 @@ try {
     # any, never their content.
     @{ Name = 'quota'; Pattern = 'quota ds=(\S+) glm=(\S+) mm=(\S+) mmPayg=(\S+) mmHost=(\S+) errors=(\S*)'; Kind = 'quota' },
     # The plugin lists the commands in host order, so match the set, not the order.
-    @{ Name = 'commands'; Pattern = '(?:^|\s)commands ([a-z][a-z,]*)'; Kind = 'commands' },
+    # The host may hand the plugin a full id such as "oc-taskbar.statusline"
+    # instead of the short name, so do not stop the capture at a dot or dash.
+    @{ Name = 'commands'; Pattern = '(?:^|\s)commands ([A-Za-z0-9_.,-]*)'; Kind = 'commands' },
     @{ Name = 'model events'; Pattern = 'model events subscribed'; Kind = 'plain'; Value = 'subscribed' }
   )
 
@@ -438,7 +470,8 @@ try {
     Write-Check -Kind 'FAIL' -Message ("residual processes: {0} (PID {1})" -f $res.Residual.Count, $pidList)
   }
   if ($res.NewService.Count -gt 0) {
-    Write-Check -Kind 'WARN' -Message ("{0} opencode.exe process(es) without --print-logs appeared since probe start; the client may have started the background service, which is left running" -f $res.NewService.Count)
+    $svcList = (($res.NewService | ForEach-Object { [string]$_ }) -join ',')
+    Write-Check -Kind 'WARN' -Message ("{0} opencode.exe process(es) without --print-logs appeared since probe start (PID {1}); the client may have started the background service, which is left running" -f $res.NewService.Count, $svcList)
   }
 
   # --- deployed copy ---
@@ -447,7 +480,8 @@ try {
   } elseif ($deployDiff.Count -gt 0) {
     Write-Check -Kind 'WARN' -Message ("the probe tests the deployed copy, which differs from the repository in: {0}; run robocopy, restart the TUI and probe again" -f ($deployDiff -join ', '))
   } else {
-    Write-Check -Kind 'PASS' -Message 'deployed copy: tui.tsx, labels.ts, statusline.ts and package.json match the repository'
+    $runtimeNames = @(Get-RuntimeNames -Dir $WorkDir | Sort-Object)
+    Write-Check -Kind 'PASS' -Message ("deployed copy: {0} runtime files match the repository ({1})" -f $runtimeNames.Count, ($runtimeNames -join ', '))
   }
 
   $elapsed = ((Get-Date) - $script:t0).TotalSeconds
@@ -459,6 +493,16 @@ try {
     # The dumps echo session content and are only needed to debug a failure.
     Remove-Item -LiteralPath $stdoutFile, $stderrFile -Force -ErrorAction SilentlyContinue
     Write-Output ("temp files: probe log kept at {0}; stdout and stderr dumps removed (clean pass)" -f $probeLog)
+  }
+  # Keep the 10 newest probe-<timestamp> sets and delete older ones. The
+  # filter only matches files this script wrote (a 25-character tag).
+  try {
+    $probeFiles = @(Get-ChildItem -LiteralPath $tempDir -File -Filter 'probe-????????-??????-???.*')
+    $keepTags = @($probeFiles | ForEach-Object { $_.Name.Substring(0, 25) } | Sort-Object -Unique -Descending | Select-Object -First 10)
+    $oldFiles = @($probeFiles | Where-Object { $keepTags -notcontains $_.Name.Substring(0, 25) })
+    foreach ($f in $oldFiles) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
+    if ($oldFiles.Count -gt 0) { Write-Output ("temp files: removed {0} older probe file(s), keeping the 10 newest sets" -f $oldFiles.Count) }
+  } catch {
   }
   if ($script:hasFail) {
     Write-Output ("PROBE FAIL ({0}s)" -f $elapsedText)

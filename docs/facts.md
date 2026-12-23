@@ -10,7 +10,7 @@
 
 「事实全文」出自 2026-12-23 瘦身前的 AGENTS.md（`git show 67ee754:AGENTS.md`），各条按句拆成了段落，文字未改。
 
-原文里的指针对照：「技术进度」和「第 N 条」在 `docs/progress.md`，「接续指引」和验收清单在 `docs/handoff.md`，「开发工作流」「提交」「发布」在 `docs/workflow.md`，收工快照在 `docs/snapshots.md`。
+原文里的指针对照：「事实 N」在本文件；「第 N 条」「技术进度」在 `docs/progress.md`；「接续指引」和验收清单在 `docs/handoff.md`；「开发工作流」「提交」「发布」在 `docs/workflow.md`；收工快照在 `docs/snapshots.md`；「本文件」「本文档」指当时的 AGENTS.md。
 
 ## 目录
 

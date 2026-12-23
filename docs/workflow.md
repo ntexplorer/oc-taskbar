@@ -2,7 +2,7 @@
 
 现行命令以 AGENTS.md「命令」为准。本文件是完整步骤、配方和踩过的坑，跑探针、提交、发布、部署，或遇到 PowerShell、git 的怪现象时读。各节正文是 2026-12-23 瘦身前 AGENTS.md「开发工作流」对应条目的原文（`git show 67ee754:AGENTS.md`），按句拆成了段落并加了小标题，文字未改；之后新增的做法写在各节开头的「现行」里。
 
-原文里的指针对照：「已验证事实」在 `docs/facts.md`，「技术进度」和「第 N 条」在 `docs/progress.md`，「接续指引」和验收清单在 `docs/handoff.md`，「开发工作流」「提交」「发布」在本文件，收工快照在 `docs/snapshots.md`。
+原文里的指针对照：「事实 N」「已验证事实」在 `docs/facts.md`；「第 N 条」「技术进度」在 `docs/progress.md`；「接续指引」和验收清单在 `docs/handoff.md`；「开发工作流」「提交」「发布」在本文件；收工快照在 `docs/snapshots.md`；「本文件」「本文档」指当时的 AGENTS.md。
 
 ## 环境
 
@@ -22,17 +22,17 @@ opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可�
 
 ## 部署与无头探针
 
-> **现行（2026-12-23）**：跑 `pwsh -NoProfile -File scripts\probe.ps1`，基线三件套的第 ③ 步用它，不用手工配方。脚本做的事：设 `OC_TASKBAR_PROBE`、启动客户端、等 14 秒（`-Seconds N` 可改）、只清理自己启动的进程，输出逐项判定和最后一行 `PROBE PASS` 或 `PROBE FAIL`，退出码 0 通过、1 失败、2 客户端没起来。它不回显探针日志原文，也不打印今日花费的金额和配额的错误原因，只报这些值有无。判定项：
+> **现行（2026-12-23）**：跑 `pwsh -NoProfile -File scripts\probe.ps1`，基线三件套的第 ③ 步用它，不用手工配方。脚本做的事：设 `OC_TASKBAR_PROBE`、启动客户端、等 14 秒（`-Seconds N` 可改）、只清理自己启动的进程，输出逐项判定和最后一行 `PROBE PASS` 或 `PROBE FAIL`，退出码 0 通过、1 失败、2 客户端没起来或脚本自己出错；没被接住的异常由脚本级的 trap 兜底，同样输出 `PROBE FAIL (crashed)`。调用要用 `pwsh -NoProfile -File`：用 `-Command "& 脚本"` 调用时，脚本给出的退出码 2 传到进程外会变成 1（2026-12-23 在 pwsh 7.7.1 上实测）。它不回显探针日志原文，也不打印今日花费的金额和配额的错误原因，只报这些值有无。判定项：
 >
-> - 必须出现的八行：`setup`、`store create #N`、`footer body`、`jobs N running=M`、`stats today cost=…`、`quota`、`commands statusline,quota,completed`、`model events subscribed`。
+> - 必须出现的八行：`setup`、`store create #N`、`footer body`、`jobs N running=M`、`stats today cost=…`、`quota`、`commands`（`statusline`、`quota`、`completed` 三个都在即可，顺序不限）、`model events subscribed`。
 > - 探针里的 `… fail` 行：`jobs`、`quota`、`commands`、`model events`、`stats today` 算失败；`fx`、`bucket`、`git` 等算警告。
 > - 某个配额 provider 是 `error`，或 `errors` 不是 `-`，只给警告。那是上游没应答，不是插件坏了；插件自己的失败会写 `quota fail` 行，已经由上一条判失败。
 > - TUI 日志里启动之后要出现带 `plugins=N` 的 reconcile 行，且没有 `LoadError`。
 > - TUI 日志的行形状是 `timestamp=2026-12-23T01:48:02.815Z level=INFO … component=plugin … plugins=15`，时间是 UTC。格式变了这项会直接报失败，不会拿旧行蒙混过去。
-> - 残留进程数必须是 0。统计口径与清理相同：命令行带 `--print-logs`，并且进程是 `opencode.exe` 或命令行里含 opencode；别的进程即使碰巧带这个标记也不杀。探针期间新出现的、不带标记的 `opencode.exe` 多半是客户端拉起的后台服务，会保留并给警告。
-> - 部署副本：`tui.tsx`、`labels.ts`、`statusline.ts`、`package.json` 与仓库不一致时给警告。探针测的是部署副本，改完代码要先 robocopy。
+> - 残留进程数必须是 0。统计口径与清理相同：命令行带 `--print-logs`，并且进程是 `opencode.exe` 或命令行里含 opencode 这个子串（不分大小写）；别的进程即使碰巧带这个标记也不杀。读不到创建时间的带标记进程不杀，但计入残留。探针期间新出现的、不带标记的 `opencode.exe` 多半是客户端拉起的后台服务，会保留并给警告，警告里带 PID。
+> - 部署副本：比对仓库根目录下的全部 `*.ts`、`*.tsx` 和 `package.json`，任何一侧多出文件或内容不一致都给警告并写出文件名。探针测的是部署副本，改完代码要先 robocopy。
 >
-> 警告不影响退出码，读结果时要把 `WARN` 行也看一遍。探针期间有其他任务结束（出现 `notify send` 行）会提示结果可能受干扰。临时文件在 `%TEMP%\opencode\probe-<时间戳>.{log,stdout.txt,stderr.txt}`：干净通过时删除两个转储，只留探针日志；有失败或警告时三个都保留，路径写在 `temp files kept:` 行里。反向测试的做法：把一个只 sleep、不写探针行的假 `opencode.cmd` 放进一个目录，把该目录放到 PATH 最前面再跑脚本，预期八行全判缺失、退出码 1。2026-12-23 的实测结果记在 `docs/snapshots.md` 当天的快照里。
+> 警告不影响退出码，读结果时要把 `WARN` 行也看一遍。探针期间有其他任务结束（出现 `notify send` 行）会提示结果可能受干扰。临时文件在 `%TEMP%\opencode\probe-<时间戳>.{log,stdout.txt,stderr.txt}`：干净通过时删除两个转储，只留探针日志；有失败或警告时三个都保留，路径写在 `temp files kept:` 行里。每次运行后只保留最新 10 组探针文件，更旧的自动删除。反向测试的做法：把一个只 sleep、不写探针行的假 `opencode.cmd` 放进一个目录，把该目录放到 PATH 最前面再跑脚本，预期八行全判缺失、退出码 1。2026-12-23 的实测结果记在 `docs/snapshots.md` 当天的快照里。
 
 `robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，TUI 热重载；无头探针：`Start-Process opencode.cmd --print-logs [-c]` 重定向日志 + 12s 杀进程（2026-10-23 实测 taskkill /T 只杀 cmd 壳、opencode.exe 子进程泄漏——上午探针累计泄漏 16 个僵尸进程连着服务；清杀法：`Get-WmiObject Win32_Process -Filter "name='opencode.exe'" | Where-Object CommandLine -match '--print-logs' | ForEach-Object { Stop-Process $_.ProcessId -Force }`）（注意 dump 文本是会话内容回显 + 增量渲染拆 cell，**不可 grep 验证渲染**，用 OC_TASKBAR_PROBE 或真实终端）。
 
@@ -46,7 +46,7 @@ opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可�
 
 ## 验证循环
 
-> **现行（2026-12-23）**：`labels.ts` 拆出后，esbuild 打包 93.0 kb / 0 错误，`npm test` 456 项全过（`statusline.ts` 174 项加 `labels.ts` 282 项），探针跑 `pwsh -NoProfile -File scripts\probe.ps1`。三件套都不做类型检查：esbuild 和 `node --test` 只把类型擦掉，仓库也没有装 typescript。值的悬空引用 esbuild 会报错，`Lang`、`Pack` 这类纯类型引用不会报，跨模块改类型时要人工核对。下面的数字是历史参照。
+> **现行（2026-12-23）**：`labels.ts` 拆出后，esbuild 打包 93.0 kb / 0 错误，`npm test` 459 项全过（`statusline.ts` 175 项加 `labels.ts` 284 项），探针跑 `pwsh -NoProfile -File scripts\probe.ps1`。三件套都不做类型检查：esbuild 和 `node --test` 只把类型擦掉，仓库也没有装 typescript。值的悬空引用 esbuild 会报错，`Lang`、`Pack` 这类纯类型引用不会报，跨模块改类型时要人工核对。下面的数字是历史参照。
 
 改 tui.tsx → **基线三件套**（① `npx.cmd --yes esbuild tui.tsx --bundle --packages=external --format=esm --jsx=automatic --jsx-import-source=@opentui/solid --outfile=<临时文件>`，v1.6.3 为 66.7 kb / 0 错误、v1.7.0 为 74.1 kb / 0 错误、v1.8.0 为 77.7 kb / 0 错误、v1.9.0 为 95.2 kb / 0 错误；
 
@@ -64,7 +64,7 @@ opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可�
 
 ### 改了 `labels.ts` 的行为之后
 
-**改了 `labels.ts` 的行为之后做一次变异检查**（2026-12-23）：`npm test` 全过只说明已有断言没被改坏。再在临时副本里把相关逻辑故意改坏，比如改一个比较符、删一个分支；每条变异跑一遍测试，确认都至少让一个用例失败。有变异活下来就补用例，直到全部杀死。仓库里的文件不动。2026-12-23 首轮 29 条变异杀死 27 条，活下来的是「`git show`、`git diff`、`git blame` 的查看类列表」和「`positional` 对 `/` 开头开关的剥离」；补 5 条用例并再加 2 条变异后，31 条全部杀死。对抗审查随后指出三处不在这份清单里的空洞：`describeShell` 的 `;` 分隔符、`cleanTitle` 对 `「」`、`（）`、`-` 的剥离、通知与状态文案的输出值。补 28 条字面量用例并把变异扩到 59 条后，全部杀死。变异检查只证明清单里的改坏方式会被抓住，所以改了 `labels.ts` 的行为时，要同时想清楚该往清单里加什么。
+**改了 `labels.ts` 的行为之后做一次变异检查**（2026-12-23）：`npm test` 全过只说明已有断言没被改坏。再在临时副本里把相关逻辑故意改坏，比如改一个比较符、删一个分支；每条变异跑一遍测试，确认都至少让一个用例失败。有变异活下来就补用例，直到全部杀死。仓库里的文件不动。2026-12-23 首轮 29 条变异杀死 27 条，活下来的是「`git show`、`git diff`、`git blame` 的查看类列表」和「`positional` 对 `/` 开头开关的剥离」；补 5 条用例并再加 2 条变异后，31 条全部杀死。对抗审查随后指出三处不在这份清单里的空洞：`describeShell` 的 `;` 分隔符、`cleanTitle` 对 `「」`、`（）`、`-` 的剥离、通知与状态文案的输出值。补 30 条用例（24 条是中英文文案的字面量，5 条是 `cleanTitle` 的边界字符，1 条是 `describeShell` 的分号分段）并把变异扩到 59 条后，全部杀死。复审又指出两处：`cleanTitle` 对单引号和半角括号的剥离。补两条用例、两条变异后是 61 条，全部杀死。变异检查只证明清单里的改坏方式会被抓住，所以改了 `labels.ts` 的行为时，要同时想清楚该往清单里加什么。
 
 ## 发布
 

@@ -18,7 +18,9 @@ for tool in head od tr; do
 done
 
 # A UTF-16 mark on its own is two bytes, so match the bare pair as well.
-head_bytes="$(head -c 3 "$1" | od -An -tx1 | tr -d ' \n')"
+# Leading whitespace is skipped first: git strips it from the title, so a
+# mark that follows blank lines would still come first in the message.
+head_bytes="$(LC_ALL=C head -c 64 "$1" | LC_ALL=C tr -d '[:space:]' | head -c 3 | od -An -tx1 | tr -d ' \n')"
 case "$head_bytes" in
 efbbbf | fffe?? | feff?? | fffe | feff)
 	echo "commit-msg: the message starts with a byte-order mark (UTF-8 BOM or UTF-16); rewrite it as UTF-8 without one." >&2
