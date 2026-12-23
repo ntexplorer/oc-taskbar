@@ -105,7 +105,7 @@ conventional commits（`feat(slot): ...`、`docs: ...`）；远程已建（2026-
 ### 历史重写注意
 
 - `git filter-repo --replace-text` 不改提交说明，必须同时加 `--replace-message`；filter-repo 会删除 `origin`，之后 `gh release delete/create` 必须显式 `-R <owner>/<repo>`（曾因无仓库上下文静默失败）。
-- 重写只能改变当前可达历史；GitHub 上重写前的不可达 commit 对象仍可能按旧 SHA 访问（实测），彻底清除需删除重建仓库或联系 GitHub Support。旧 SHA 也不要留在 issue 评论、release 正文或文档里。
+- 重写只能改变当前可达历史；GitHub 上重写前的不可达 commit 对象仍可能按旧 SHA 访问（实测），彻底清除需删除重建仓库或联系 GitHub Support。旧 SHA 也不要留在 issue 评论、release 正文或文档里。重建会清空仓库级设置（social preview、issue/release 对象 ID 等）；social preview 需在 Settings → Social preview 重新上传 `assets/social-preview.png` 并核对 `og:image`。
 - 历史重写会改变全部 commit/tag 哈希，文档里尽量引用版本号而不是 commit hash；重写前把备份放在仓库外，验收完成后清理。
 
 ### 2026-12-04 同族新坑

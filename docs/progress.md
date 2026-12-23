@@ -2,7 +2,7 @@
 
 每个版本做了什么、为什么这样做、验收到哪一步。想知道某个决定当初为什么这么定，或某个 bug 的根因，看这里。现行规则以 AGENTS.md 和 `docs/facts.md` 为准，往期收工快照在 `docs/snapshots.md`。
 
-正文出自 2026-12-23 瘦身前 AGENTS.md 的「技术进度（v0.1 原型，四步）」一节（见历史提交中的旧版），各条按句拆成了段落，文字未改。
+进度 1–16 正文出自 2026-12-23 瘦身前 AGENTS.md 的「技术进度（v0.1 原型，四步）」一节（见历史提交中的旧版），各条按句拆成了段落，文字未改；进度 17 为 2026-12-23 新增。
 
 原文里的指针对照：「事实 N」「已验证事实」在 `docs/facts.md`；「第 N 条」是本文件的进度 N；「接续指引」和验收清单在 `docs/handoff.md`；「开发工作流」「提交」「发布」在 `docs/workflow.md`；收工快照在 `docs/snapshots.md`；「本文件」「本文档」指当时的 AGENTS.md。
 
@@ -24,6 +24,7 @@
 - 进度 14｜v1.7.0 MiniMax M Plan 显示适配（2026-12-04 实现并发布 ✅；已 robocopy 部署）
 - 进度 15｜v1.8.0 配额着色 / footer 计数 / 隐藏失效订阅（2026-12-11 实现并发布 ✅；主体已 robocopy 部署）
 - 进度 16｜v1.9.0 订阅/算力分组 + MiniMax 算力余额 + M Plan 到期隐藏 + 任务行实时模型/effort（2026-12-22 实现、部署并发布 ✅）
+- 进度 17｜公开仓库隐私清理、历史重写与仓库重建（2026-12-23 完成 ✅）
 
 ### 进度 1｜摸 API
 
@@ -182,3 +183,17 @@
 ②M Plan 未来到期后相关显示自动消失；
 
 ③侧栏实时显示主会话与子代理所用模型 + effort（原来要等结束/进子代理标签页）。落地：侧栏用量卡改为「订阅」（GLM 5h/周、MM 周[+已用 5h]）与「算力」（DS、MM 余额）两组标题（订阅/算力标题均为正文白色 `text.base`）、每厂商一行、三处暗灰 `─` 细线分隔（顶部指标/订阅、算力末行/Git、Git/后台任务；订阅/算力不分隔）；`/quota` 分组 + MiniMax 花费拆「订阅内 / 算力」+ 模型行；`statusline.ts` 新增双通道取 Key（`minimax` plan-only / `minimaxPayg`）、`minimaxBalanceLine`/`minimaxBalanceUrl`、`paygThresholds`/`paygLevel`、`QuotaLine.severity`、`minimaxLines` 到期规则、`minimaxCostSplit`、`shortModel`/`modelTag`/`modelLine`/`modelFull`、`hiddenProviders` 新别名；`tui.tsx` 新增 `sessionModels` 事件映射 + `modelInfoFor/modelTagFor/modelLineFor/modelFullFor`、`TaskItem.model/full`、`TaskRow` 两行式（标题 + 不缩进灰色模型行，`wrapMode="none" truncate`）、`Divider` 细线、`StatusCard` 双组与 `🔮 模型` 行、`showQuota` 分组/拆分/模型行、探针 `mmPayg=`；单测 124 → 172 项；esbuild 95.2 kb / 0 错误；无头探针 `model events subscribed`、`quota ds=ok glm=ok mm=ok mmPayg=ok mmHost=www.minimax.cn errors=-`、`commands statusline,quota,completed`、无 LoadError、探针进程 0 残留。对抗审查（reviewer 因 M Plan 2056 供给失败 → 按量 `reviewer-api` 完成，台账 9/9）：修 P1×2（今日「订阅内」补 `mmPlan` 守卫、模型事件通道加探针判据）+ 10 项 P2（钱包失效码去 2062、阈值乱序回落、`wrapMode="none"`、`model` 偏好、ref 按值比较、agent 按 id/name 匹配、gone 原因入 errors、单测补 USD/截断/乱序/多套餐凭据），保留 3 项（无 `general` 仍判 gone 但留痕；展开态随模型切换重置接受；原主题色问题在随后的界面修订中改掉）。已推送 `origin/main`（代码两提交 + 收工文档提交 + 发版文档提交），已创建 annotated tag `v1.9.0` 与 GitHub Release（latest），robocopy 部署（与 HEAD 逐字节一致）。验收与观察点见接续指引。
+
+### 进度 17｜公开仓库隐私清理、历史重写与仓库重建（2026-12-23 完成 ✅）
+
+用户要求复核公开仓库的隐私暴露并完整处理，分三层完成：
+
+①**当前树脱敏**：清理 docs 与 README 中的会话标识和标题、机器网络/临时目录细节、私有仓引用、本机绝对路径、真实余额/花费/用量数据与用户对话摘录；测试夹具及 banner / social preview 中的示例数字改为虚构值；新增 `.githooks/pre-commit`，拦截非 noreply 邮箱与敏感模式；`AGENTS.md` 和 `docs/workflow.md` 同步公开仓库隐私红线与提交规则。
+
+②**历史重写**：清理全部 68 个可达 commit 与 20 个 annotated tag 中的旧邮箱、会话敏感内容、路径/金额与内部笔记，所有作者、提交者、tagger 统一为 GitHub noreply 地址；重写后用同一棵树复跑基线三件套全绿：esbuild 95,249 字节 / 0 错误、`npm test` 459 项全过、无头探针 `PROBE PASS`。
+
+③**远端清除**：GitHub 上重写前的不可达旧对象仍可能按旧 SHA 访问（见 `docs/workflow.md`「历史重写注意」），因此删除并重建同名公开仓库，恢复仓库描述、topics、MIT、20 个 Releases 与 issue #1（重建评论时同步移除旧 SHA）；用户手动重新上传 social preview，`og:image` 已核对为新图。新仓库与本地均为 68 commits / 20 tags，旧 SHA 与旧 issue comment ID 均返回 404，Events API 无旧 SHA，从 GitHub 新克隆全历史扫描 0 敏感命中；远程无 CI；本地部署副本已 robocopy 同步。
+
+**注意事项**：历史重写改变全部 commit/tag hash，其他已有克隆需 `git fetch origin && git reset --hard origin/main`，新克隆正常 clone 后按 `AGENTS.md` 设置 noreply 邮箱并启用仓库 hooks（全局 Git 配置仍可能有个人邮箱）。旧个人邮箱曾在旧对象中公开过，无法追回；全仓未发现密钥、令牌或手机号，无需轮换凭据。本次无代码行为改动，既有待用户重启 TUI 目测事项不变。
+
+接续：先读 `docs/handoff.md`「当前状态」、本进度 17 与 `docs/workflow.md`「隐私自检」「历史重写注意」；遗留只有待用户重启 TUI 目测和接续指引里的候选增强，无代码遗留。
