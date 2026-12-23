@@ -1,6 +1,6 @@
 # 开发工作流详档
 
-现行命令以 AGENTS.md「命令」为准。本文件是完整步骤、配方和踩过的坑，跑探针、提交、发布、部署，或遇到 PowerShell、git 的怪现象时读。各节正文是 2026-12-23 瘦身前 AGENTS.md「开发工作流」对应条目的原文（`git show 67ee754:AGENTS.md`），按句拆成了段落并加了小标题，文字未改；之后新增的做法写在各节开头的「现行」里。
+现行命令以 AGENTS.md「命令」为准。本文件是完整步骤、配方和踩过的坑，跑探针、提交、发布、部署，或遇到 PowerShell、git 的怪现象时读。各节正文是 2026-12-23 瘦身前 AGENTS.md「开发工作流」对应条目的原文（见历史提交中的旧版），按句拆成了段落并加了小标题，文字未改；之后新增的做法写在各节开头的「现行」里。
 
 原文里的指针对照：「事实 N」「已验证事实」在 `docs/facts.md`；「第 N 条」「技术进度」在 `docs/progress.md`；「接续指引」和验收清单在 `docs/handoff.md`；「开发工作流」「提交」「发布」在本文件；收工快照在 `docs/snapshots.md`；「本文件」「本文档」指当时的 AGENTS.md。
 
@@ -8,7 +8,7 @@
 
 > **现行（2026-12-23）**：opencode 会话的 shell 工具用 `pwsh -NoLogo -NoProfile -NonInteractive -Command` 启动，不加载 profile，`[Console]::OutputEncoding` 是 `gb2312`。要在管道里匹配或读取原生命令的中文输出，先在同一条命令开头执行 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`。实测 `git show HEAD:AGENTS.md | Select-String '收工快照'`：设置前读到 49 行、0 命中，设置后 97 行、5 命中。下面「2026-12-04 同族新坑」的第 ② 条和「提交」一节的第 ② 条说的就是这个现象，根因是输出编码。
 
-opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可用，见事实 24⑨——**升级 opencode 后先跑「基线三件套」再对比源码树**）；CLI 用 `opencode.cmd`，PowerShell 会拦截 .ps1（`npx` 同理用 `npx.cmd`）；Node v24.22.3（自带 TS 类型剥离，单测直接 import `statusline.ts`）；插件**不需要** npm i / node_modules（peer 依赖由宿主提供）；**网络**：GitHub 直连时好时坏——坏时 `Recv failure: Connection was reset` 或无输出挂起（2026-11-25 上午实遇），同日晚间系统代理关闭时又直连可用；失败再开代理重试，网络命令一律加硬超时（git 另设 `GIT_TERMINAL_PROMPT=0`）。fetch 是否成功看退出码与 `.git/FETCH_HEAD` 的内容，不看其 mtime（fetch 一开始就截断该文件）。
+opencode **v2.6.4**（2026-12-22 核实；插件 API 仍可用，见事实 24⑨——**升级 opencode 后先跑「基线三件套」再对比源码树**）；CLI 用 `opencode.cmd`，PowerShell 会拦截 .ps1（`npx` 同理用 `npx.cmd`）；Node v24.22.3（自带 TS 类型剥离，单测直接 import `statusline.ts`）；插件**不需要** npm i / node_modules（peer 依赖由宿主提供）；**网络**：GitHub 直连时好时坏——坏时 `Recv failure: Connection was reset` 或无输出挂起（2026-11-25 实遇）；失败时重试或改用可用网络通道，网络命令一律加硬超时（git 另设 `GIT_TERMINAL_PROMPT=0`）。fetch 是否成功看退出码与 `.git/FETCH_HEAD` 的内容，不看其 mtime（fetch 一开始就截断该文件）。
 
 ### PowerShell 的坑
 
@@ -56,7 +56,7 @@ opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可�
 
 ### 真实 TUI 目测的记录纪律
 
-[历史内容已脱敏]
+**真实 TUI 目测的记录纪律**（2026-11-25 两次被对抗审查指出）：请用户目测前先给数值化预期（几行、各是什么、结束后几个 ✅、多久消失）；记录时只写「概括性反馈」，不逐字引用用户原话，不把概括反馈写成逐项通过，也不用「干净重启」「不丢」这类用户没说过的词。
 
 ### 口径类判断别复制两份
 
@@ -68,13 +68,13 @@ opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可�
 
 ## 发布
 
-[历史内容已脱敏]
+改 `package.json` 版本 + `CHANGELOG.md` → 提交 → `git tag -a vX.Y.Z -m vX.Y.Z` → `git push` + `git push origin vX.Y.Z` → `gh release create vX.Y.Z --title vX.Y.Z --notes-file … [--latest]`。历史 tag 已补齐到 v0.1；旧版本 Release 顶部标 Historical，并注明它们面向 opencode 2.1–2.2、当前 2.3.0+ 请用最新版。`package.json` 永远不要加 `main`/`exports`。社交预览图需在 GitHub 仓库 Settings → Social preview 手动上传 `assets/social-preview.png`（1280×640；GitHub API 不支持设置，源文件 `assets/social-preview.svg` 保留以便重渲染；已上传并核对 `og:image`）。
 
 ## 提交
 
-> **现行（2026-12-23）**：本仓启用 `.githooks/commit-msg`，提交说明以 BOM 开头会被拒绝，UTF-8 和 UTF-16 都拦。新克隆后执行一次 `git config core.hooksPath .githooks`。注意它会整体替换默认的 `.git/hooks` 目录，放在那里的自定义钩子从此不再运行，本仓那里只有 sample 文件；钩子脚本由 `.gitattributes` 固定为 LF 行尾。写说明文件用编辑器的 write 工具，或者 `[IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))`：pwsh 7.7.1 的 `Set-Content -Encoding UTF8` 不带 BOM，Windows PowerShell 5.1 的带。提交邮箱已由仓库级的 `git config user.email` 固定，不用手工指定。下面各节是这些坑的来龙去脉。
+> **现行（2026-12-23）**：本仓启用 `.githooks/commit-msg`（拦 BOM）与 `.githooks/pre-commit`（提交前检查作者/提交者邮箱必须是 GitHub noreply 地址，并扫描暂存内容里的敏感模式）。新克隆后执行一次 `git config core.hooksPath .githooks`，并把 `user.email` 设为 GitHub noreply 地址（仓库级配置不随 clone 传播，地址取任一提交的作者字段）。注意 `hooksPath` 会整体替换默认的 `.git/hooks` 目录，放在那里的自定义钩子从此不再运行，本仓那里只有 sample 文件；钩子脚本由 `.gitattributes` 固定为 LF 行尾。写说明文件用编辑器的 write 工具，或者 `[IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))`：pwsh 7.7.1 的 `Set-Content -Encoding UTF8` 不带 BOM，Windows PowerShell 5.1 的带。下面各节是这些坑的来龙去脉。
 
-conventional commits（`feat(slot): ...`、`docs: ...`）；远程已建（2026-10-23）：`github.com/ntexplorer/oc-taskbar`（public，MIT）——提交后 `git push`；若 push 直连失败，按外部手册的 AGENTS.md 坑位 8 处置（等待自愈或 gh api 通道）；部署归外部手册步骤 8 管辖（clone + robocopy），其他终端照该步骤即装。
+conventional commits（`feat(slot): ...`、`docs: ...`）；远程已建（2026-10-23）：`github.com/ntexplorer/oc-taskbar`（public，MIT）——提交后 `git push`；若 push 直连失败，等待重试或走 `gh api` 通道；部署按 README 的安装说明（clone + 复制到插件目录），本仓只管插件本体。
 
 ### 坑：多行或含引号的提交说明
 
@@ -90,7 +90,9 @@ conventional commits（`feat(slot): ...`、`docs: ...`）；远程已建（2026-
 
 ### 提交邮箱
 
-[历史内容已脱敏]
+**提交邮箱**：本仓全部历史提交、tag 与后续新提交统一使用 GitHub 的 noreply 地址（地址见任一提交的作者字段）。`.githooks/pre-commit` 会拒绝非 noreply 身份；仓库级 `git config user.email` 不随 clone 传播，新克隆必须自行设置或使用全局 noreply 配置。不要在公开文档里抄写个人邮箱。
+
+**隐私自检**：公开仓不得包含密钥/令牌、个人邮箱、会话 ID 或标题、私有仓名、本机绝对路径、机器/网络/临时目录细节、真实余额/花费/用量数据和用户原话。`.githooks/pre-commit` 会拦已知模式与邮箱，真实金额等语义内容仍须人工检查；提交前用 `git grep` 扫当前树，历史重写后再扫全部可达 blob。
 
 ### 改写已推送的历史
 
@@ -100,15 +102,11 @@ conventional commits（`feat(slot): ...`、`docs: ...`）；远程已建（2026-
 
 2026-11-25 晚合并审查修正提交的做法：`git commit-tree <旧树> -p <父提交> -F <说明文件>` 生成合并后的提交（文件树与原来两个提交叠加后的结果逐字节一致），再 `git reset --soft <新提交>` 把其后的收工文档改动留在暂存区，改完文档后重新提交；推送前先过对抗审查。
 
-### 历史重写（2026-12-22，已完成）
+### 历史重写注意
 
-**历史重写（2026-12-22）**：全历史 57 个提交与 19 个 tag 已重写，旧 commit hash 与旧 tag 对象均已变化；旧 hash 引用不再可解析（文档中已更新的 hash 除外）。
-
-### 历史重写坑（2026-12-22）
-
-[历史内容已脱敏]
-
-[历史内容已脱敏]
+- `git filter-repo --replace-text` 不改提交说明，必须同时加 `--replace-message`；filter-repo 会删除 `origin`，之后 `gh release delete/create` 必须显式 `-R <owner>/<repo>`（曾因无仓库上下文静默失败）。
+- 重写只能改变当前可达历史；GitHub 上重写前的不可达 commit 对象仍可能按旧 SHA 访问（实测），彻底清除需删除重建仓库或联系 GitHub Support。旧 SHA 也不要留在 issue 评论、release 正文或文档里。
+- 历史重写会改变全部 commit/tag 哈希，文档里尽量引用版本号而不是 commit hash；重写前把备份放在仓库外，验收完成后清理。
 
 ### 2026-12-04 同族新坑
 

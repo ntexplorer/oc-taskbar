@@ -26,7 +26,7 @@ OpenCode V2 把工作搬进了真后台任务：界面可能看起来静止，�
 - **可信的完成轨迹。** 完成后的任务保留 30 秒；侧栏收起时 footer 仍有紧凑计数。
 - **花费心里有数。** Context 占用、本会话花费、全机今日花费、提供商配额、git 改动集中在一张卡里。
 - **默认安静。** TUI 失焦才弹通知，2 秒内的多个完成合并成一条。
-[历史内容已脱敏]
+- **本地优先。** 不改服务端、不需要 npm install、数据不出本机；provider key 只在内存中使用。
 
 ## 功能
 
@@ -93,7 +93,7 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 - 持久终端：`🖥️ 终端`
 - 其他根会话在跑：`💬 + 会话标题`
 
-[历史内容已脱敏]
+**当前 tab** 的根会话行淡显、完成时不通知；其他会话完整待遇。完成后的行变 `✅ … · 完成了`，保留 30 秒。侧栏收起时 footer 显示 `🏃N +M✅`。
 
 主会话与子代理在标题下方另起一行、不缩进的灰色小字实时显示所用模型与 effort（如 `GLM-5.4 · max`；两个 MiniMax 渠道的模型同名，额外标 `· 订阅` 或 `· 算力`）。第一行整行留给标题并按侧栏实际宽度截断。数据来自 `session.step.started` 事件，**开始执行即出现**，不用切到对应标签页、也不用等结束；切换模型/代理（`session.model.selected` / `session.agent.selected`）立即更新。点击展开仍可看完整 `provider/model#variant · agent`。
 
@@ -114,7 +114,7 @@ rsync -a --delete --exclude .git ./oc-taskbar/ ~/.config/opencode/plugins/oc-tas
 
 - **🧠 Context**：当前会话最近一条 assistant message 的已用 / 上限 / 百分比；≥80% 变黄，≥95% 变红。
 - **💬 本会话**：家族 token 汇总与 `session.cost`；`🤖` 只统计**当前运行中**的子代理（token/金额仍累计）。
-[历史内容已脱敏]
+- **📅 今日**：本地 00:00 起的 `session.stats`，覆盖**本机全部项目/会话**（含子代理）；每 60 秒刷新，跨午夜归零。
 - **🔮 模型**：当前会话即将/正在使用的模型与 effort（如 `M4#high·订阅`），空闲时也显示。
 - **订阅**（标题 `▌ 订阅`，与算力同为正文白色 `theme.text.base`——一行一个厂商）：GLM Coding Plan 的 5 小时 / 周窗口百分比、MiniMax M Plan 的周窗口（及用过的 5 小时窗口，`🚀MM 周 N%`）。百分比口径是**已用**；`/quota` 同时给出已用、剩余与重置时间。MiniMax 的 5 小时窗口在侧栏与 `/quota` 中都只在该窗口确实被消耗过之后才出现——M4 只消耗周额度。
 - **算力**（标题 `▌ 算力`，与订阅同为正文白色 `theme.text.base`——一行一个厂商）：DeepSeek 余额（`💠 DS ¥…`）与 MiniMax 算力余额（`💰 MM ¥…`，来自 `api.minimax.cn/account/query_balance`，用普通按量 Key 即可读取）。`/quota` 给出明细（MiniMax：可用 = 现金 + 代金券 + 信用 − 欠费）。余额 ≤¥50 变黄、≤¥10 或欠费变红，`OC_TASKBAR_PAYG_LOW` 可改阈值。
@@ -151,7 +151,7 @@ M Plan 是订阅制：本会话 / 今日 / 本月金额里的 MiniMax 部分是�
 
 凭证优先取 OpenCode credential store 中 active 的 provider 条目，缺失时回退环境变量：DeepSeek `DEEPSEEK_API_KEY`；智谱 `ZAI_API_KEY` / `BIGMODEL_API_KEY` / `ZHIPU_API_KEY` / `ZHIPUAI_API_KEY` / `GLM_API_KEY`；MiniMax `MINIMAX_API_KEY`。MiniMax 分两条通道：**M Plan 窗口**只认套餐条目（`…coding-plan` / `…token-plan`），没有就回退 `MINIMAX_API_KEY`，不会拿按量 Key 顶替——避免误读别的账号的订阅，凭据删掉即隐藏；**算力余额**是账号级钱包，优先取按量条目（如 `minimax-cn`），其次套餐条目，最后 `MINIMAX_API_KEY`。密钥只在内存中用于请求，不写日志。配额请求 8 秒超时、5 分钟缓存；偶发失败的通道保留上一次好值，明确答复「没有生效中的订阅」或 Key 被拒的通道则隐藏。
 
-[历史内容已脱敏]
+配额与余额密钥只会发往以下域名：`api.deepseek.com`、`open.bigmodel.cn`、`www.minimax.cn`（M Plan 窗口，或 `OC_TASKBAR_MINIMAX_URL`）与 `api.minimax.cn`（算力余额，或 `OC_TASKBAR_MINIMAX_BALANCE_URL`）。MiniMax 窗口请求额外带 `Content-Type: application/json`，除此之外不发送任何内容。`account/query_balance` 未列在 MiniMax 公开的推理文档中（官方文档的 `/v1/admin/balance` 需要普通用户没有的 Admin Key），但 MiniMax 自己的 CLI 用的就是它，实测普通按量 Key 返回 200；若该接口不可用，余额按瞬时失败处理（保留上次好值），不会误判为失效。
 
 ## 工作原理
 

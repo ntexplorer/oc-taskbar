@@ -1,0 +1,44 @@
+#!/bin/sh
+# Public-repo guard: require a GitHub noreply identity and block private markers
+# in staged content. Enable in a clone:  git config core.hooksPath .githooks
+# Also set user.email to the GitHub noreply address (local config is not cloned).
+
+fail() {
+	echo "pre-commit: $*" >&2
+	exit 1
+}
+
+for who in AUTHOR COMMITTER; do
+	ident="$(git var GIT_${who}_IDENT 2>/dev/null)" || continue
+	email="$(printf '%s\n' "$ident" | sed -n 's/.*<\([^>]*\)>.*/\1/p')"
+	case "$email" in
+		*@users.noreply.github.com) ;;
+		*) fail "$who email is not a GitHub noreply address; set user.email to <id+name@users.noreply.github.com>" ;;
+	esac
+done
+
+# Session IDs, private repo names/paths, personal mail domain, local user paths.
+patterns='ses_[A-Za-z0-9]{12,}|私有主?手册仓|本地私有手册仓|私有手册仓|/\.opencode/plan|@qq\.com|C:\\Users\\|D:\\Coding\\'
+
+tmp="${TMPDIR:-/tmp}/oc-taskbar-precommit-$$.files"
+git diff --cached --name-only --diff-filter=ACM -- . ':(exclude).githooks/*' > "$tmp" || {
+	rm -f "$tmp"
+	fail "could not list staged files"
+}
+
+found=0
+while IFS= read -r file; do
+	[ -n "$file" ] || continue
+	case "$file" in
+		.githooks/*) continue ;;
+	esac
+	matches="$(git show ":$file" 2>/dev/null | LC_ALL=C grep -nE "$patterns" | head -n 5)"
+	if [ -n "$matches" ]; then
+		printf '%s\n' "$matches" | sed "s|^|  $file:|" >&2
+		found=1
+	fi
+done < "$tmp"
+rm -f "$tmp"
+
+[ "$found" -eq 0 ] || fail "staged content contains private markers; see matches above"
+exit 0

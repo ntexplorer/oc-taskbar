@@ -2,7 +2,7 @@
 
 每个版本做了什么、为什么这样做、验收到哪一步。想知道某个决定当初为什么这么定，或某个 bug 的根因，看这里。现行规则以 AGENTS.md 和 `docs/facts.md` 为准，往期收工快照在 `docs/snapshots.md`。
 
-正文出自 2026-12-23 瘦身前 AGENTS.md 的「技术进度（v0.1 原型，四步）」一节（`git show 67ee754:AGENTS.md`），各条按句拆成了段落，文字未改。
+正文出自 2026-12-23 瘦身前 AGENTS.md 的「技术进度（v0.1 原型，四步）」一节（见历史提交中的旧版），各条按句拆成了段落，文字未改。
 
 原文里的指针对照：「事实 N」「已验证事实」在 `docs/facts.md`；「第 N 条」是本文件的进度 N；「接续指引」和验收清单在 `docs/handoff.md`；「开发工作流」「提交」「发布」在 `docs/workflow.md`；收工快照在 `docs/snapshots.md`；「本文件」「本文档」指当时的 AGENTS.md。
 
@@ -27,7 +27,7 @@
 
 ### 进度 1｜摸 API
 
-[历史内容已脱敏]
+✅：现行插件 API、SlotClaim、Context、数据源、装载机制全部查证并固化到 `docs/api-notes.md`（含网络通道教训：webfetch+jsDelivr/blob API 可靠，PowerShell 直连 GitHub 可能不通）
 
 ### 进度 2｜最小渲染
 
@@ -51,7 +51,7 @@
 
 ②点击事件改 `onMouseDown`（对齐上游 todo.tsx；`onclick` 不是 OpenTUI 属性，静默无效）。
 
-[历史内容已脱敏]
+③兜底标签过滤：exe 名不像命令（`$probeLog`、`[Console]::` 等其他会话的 PowerShell 片段）时显示 `💻 后台命令`。实测教训：**热重载残留会让 TUI 显示异常（如 shell 行凭空消失），重启 TUI 即愈**——用户报 bug 前先确认是否重启过 TUI（同日二次复现：仅 AGENTS.md 变更的 robocopy 亦触发、侧边栏与 footer 全空，无头探针实证数据通道健康——**凡 robocopy 后必重启 TUI 再验收**）；宿主不包装 shell 命令原文（无头探针 `JSON.stringify(command)` 实证），「运行 Remove-Item/[Console]::」实为其他 tab 会话的真实任务（`shell.list()` location-wide 设计使然，与内置任务面板口径一致）。用户已验收：emoji/中文文案/完成打勾/通知/跨 tab 任务/在跑行点击展开 ✓
 
 ### 进度 6｜v1.2 第 4 通道「根会话忙碌」（2026-10-23 立项；2026-10-26 实现 ✅ 代码 / 验收已关闭〔2026-11-25 归档；对应 v1.2.1，属接续指引里的「前批已验收」〕）
 
@@ -143,23 +143,23 @@
 
 ④新增 `test/statusline.test.mjs`（`node:test`，65 项、7 个 suite、零依赖：格式化 / context / stats / git / mergeQuota / ageText，外加 `readProviderKeys` 与 `fetchQuota` 的凭据选择和两家余额解析，`fetch` 与环境变量均注入隔离）+ `package.json` 的 `scripts.test`（仍无 main/exports）——**只覆盖 `statusline.ts`**，`tui.tsx` 内的 `detectLang` / `classifyShell` / `describeShell` / `describeAgent` 等纯函数仍无单测；
 
-[历史内容已脱敏]
+⑤验收 ⑪ 由用户确认关闭（2026-11-25 概括性确认、未单独计时，按时间线主要在 opencode 2.3.0 上）；2.4.1 上于 2026-11-25 晚由用户做过一轮短测并反馈通过（无头探针不挂载侧栏，所以由真实终端补验；范围与未覆盖项见 `docs/snapshots.md` 的 2026-11-25 快照 ⑦）。CHANGELOG 记在 Unreleased（无行为变更，不发版）。
 
 ### 进度 14｜v1.7.0 MiniMax M Plan 显示适配（2026-12-04 实现并发布 ✅；已 robocopy 部署）
 
 ①`statusline.ts`：`ProviderKeys.minimax`（`pickPlan`：先过滤「能取出 key 的条目」再排序，套餐条目 `coding-plan|token-plan` > active > 唯一；`value.type === "key"` 不放宽；DeepSeek/智谱的 `pick` 优先级零改动并有回归用例）、env 回退仅 `MINIMAX_API_KEY`、`minimaxUrl()`（默认官方 CN 端点，`OC_TASKBAR_MINIMAX_URL` 覆盖且强制 https）、`minimaxLines()`（`base_resp.status_code` 容忍缺失与字符串 `"0"`；`model_name` 白名单只有 `general`，**无「首条」兜底**；百分比须落在 0–100（剩余值在 −1…101 内即 clamp，容忍浮点漂移，越界才丢弃），计数回退要求 `total > 0` 且**语义未验证**（第三方称 `usage_count` 实为剩余量），`no general model_remains` 报错列出实际出现的 model_name；时间按毫秒优先、秒级回落并带合理性窗口，判不出时显示「重置 —」）、`usedMinimaxFive()`（侧栏与 `/quota` 共用的「5h 已用才列」判据，按显示值取整 `Math.round(percent) > 0`）、`QuotaState.minimaxFive/minimaxWeek`（5h 行 `low` 恒为 false，告警只由周窗口驱动）、`fetchQuota` 第三个任务（单跳 8s，与现有 provider 一致）、`mergeQuota` 纳入新字段。
 
-[历史内容已脱敏]
+②`tui.tsx`：侧栏配额块改为三个独立 `<Show>`（DS / GLM 5h+周 / MM），GLM 周行不再嵌在 5h 条件里（既有缺陷一并修）；MM 侧栏 `🚀 MM 周 N%`，5h 只在**取整后已用 > 0** 时追加——**`/quota` 用同一口径**（共用 `usedMinimaxFive()`；2026-12-04 用户追加决定：界面最干净，代价是看不到「窗口存在但没用过」）；`/quota` 打印周（及用过的 5h）的已用/剩余/重置、今日分摊加 `MiniMax …（订阅内）`、本月行加「含 M Plan 订阅内 …」、附 M Plan 说明行——**「订阅内」标注与说明行以套餐接口确实应答为前提**（`q.minimaxFive || q.minimaxWeek`），按量 Key 不标；footer 收集**全部** low：DS / GLM 5h `⚡N%` / GLM 周 `⚡周N%` / MM 周 `🚀N%`（对抗审查指出首版漏了 GLM 周）；`/statusline` 配额项描述与 `noQuota` 文案补 MiniMax；探针行加 `mm=ok|-` 与 `mmHost=`。
 
-③顺带修 `zhipuPercent`（缺失/非数值不再显示 0%，改抛 `zhipu: percent missing`，与 `no CREDIT_LIMIT` 区分；数字字符串可解析、`0` 仍显示 0%）——单独提交 `d9793bb`。
+③顺带修 `zhipuPercent`（缺失/非数值不再显示 0%，改抛 `zhipu: percent missing`，与 `no CREDIT_LIMIT` 区分；数字字符串可解析、`0` 仍显示 0%）——单独提交。
 
 ④单测 95 项（v1.6.3 为 65 项：zhipu +3、MiniMax +21、审查修复 +6；含 3 处整对象断言与 `ENV_NAMES` 同步），esbuild 74.1 kb / 0 错误。
 
 ⑤文档：两份 README（凭证查找、密钥发往的三个域名、`OC_TASKBAR_MINIMAX_URL`）、CHANGELOG `[1.7.0]`、`package.json` 1.7.0。
 
-[历史内容已脱敏]
+⑥已发布：2026-12-04 经用户确认后推送 `main`、打 annotated tag `v1.7.0`、创建 GitHub Release（现为 latest）；图标 🚀 经用户确认保留。
 
-[历史内容已脱敏]
+⑦验收：2026-12-04 用户重启 TUI 后复核三条（侧栏配额三块、`/quota` 各行、footer 周百分比）通过——概括性反馈；未目测路径见收工快照 ⑤。
 
 ### 进度 15｜v1.8.0 配额着色 / footer 计数 / 隐藏失效订阅（2026-12-11 实现并发布 ✅；主体已 robocopy 部署）
 
@@ -173,7 +173,7 @@
 
 ④**验证**：单测 124 项（v1.7.0 为 95 项）、esbuild 77.7 kb / 0 错误、无头探针全绿；对抗审查两轮（首轮 10 项：修 6、保留 4 并说明理由；二轮只审修复部分，通过，另修两处 P2）。
 
-[历史内容已脱敏]
+⑤**验收**：2026-12-11 用户概括反馈目测正常；未目测路径见收工快照 ⑤。
 
 ### 进度 16｜v1.9.0 订阅/算力分组 + MiniMax 算力余额 + M Plan 到期隐藏 + 任务行实时模型/effort（2026-12-22 实现、部署并发布 ✅）
 
@@ -181,4 +181,4 @@
 
 ②M Plan 未来到期后相关显示自动消失；
 
-③侧栏实时显示主会话与子代理所用模型 + effort（原来要等结束/进子代理标签页）。落地：侧栏用量卡改为「订阅」（GLM 5h/周、MM 周[+已用 5h]）与「算力」（DS、MM 余额）两组标题（订阅/算力标题均为正文白色 `text.base`）、每厂商一行、三处暗灰 `─` 细线分隔（顶部指标/订阅、算力末行/Git、Git/后台任务；订阅/算力不分隔）；`/quota` 分组 + MiniMax 花费拆「订阅内 / 算力」+ 模型行；`statusline.ts` 新增双通道取 Key（`minimax` plan-only / `minimaxPayg`）、`minimaxBalanceLine`/`minimaxBalanceUrl`、`paygThresholds`/`paygLevel`、`QuotaLine.severity`、`minimaxLines` 到期规则、`minimaxCostSplit`、`shortModel`/`modelTag`/`modelLine`/`modelFull`、`hiddenProviders` 新别名；`tui.tsx` 新增 `sessionModels` 事件映射 + `modelInfoFor/modelTagFor/modelLineFor/modelFullFor`、`TaskItem.model/full`、`TaskRow` 两行式（标题 + 不缩进灰色模型行，`wrapMode="none" truncate`）、`Divider` 细线、`StatusCard` 双组与 `🔮 模型` 行、`showQuota` 分组/拆分/模型行、探针 `mmPayg=`；单测 124 → 172 项；esbuild 95.2 kb / 0 错误；无头探针 `model events subscribed`、`quota ds=ok glm=ok mm=ok mmPayg=ok mmHost=www.minimax.cn errors=-`、`commands statusline,quota,completed`、无 LoadError、探针进程 0 残留。对抗审查（reviewer 因 M Plan 2056 供给失败 → 按量 `reviewer-api` 完成，台账 9/9）：修 P1×2（今日「订阅内」补 `mmPlan` 守卫、模型事件通道加探针判据）+ 10 项 P2（钱包失效码去 2062、阈值乱序回落、`wrapMode="none"`、`model` 偏好、ref 按值比较、agent 按 id/name 匹配、gone 原因入 errors、单测补 USD/截断/乱序/多套餐凭据），保留 3 项（无 `general` 仍判 gone 但留痕；展开态随模型切换重置接受；原主题色问题在随后的界面修订中改掉）。已推送 `origin/main`（代码两提交 `3500b34` + `ae92503` + 收工文档提交 + 发版文档提交），已创建 annotated tag `v1.9.0` 与 GitHub Release（latest），robocopy 部署（与 HEAD 逐字节一致）。验收与观察点见接续指引。
+③侧栏实时显示主会话与子代理所用模型 + effort（原来要等结束/进子代理标签页）。落地：侧栏用量卡改为「订阅」（GLM 5h/周、MM 周[+已用 5h]）与「算力」（DS、MM 余额）两组标题（订阅/算力标题均为正文白色 `text.base`）、每厂商一行、三处暗灰 `─` 细线分隔（顶部指标/订阅、算力末行/Git、Git/后台任务；订阅/算力不分隔）；`/quota` 分组 + MiniMax 花费拆「订阅内 / 算力」+ 模型行；`statusline.ts` 新增双通道取 Key（`minimax` plan-only / `minimaxPayg`）、`minimaxBalanceLine`/`minimaxBalanceUrl`、`paygThresholds`/`paygLevel`、`QuotaLine.severity`、`minimaxLines` 到期规则、`minimaxCostSplit`、`shortModel`/`modelTag`/`modelLine`/`modelFull`、`hiddenProviders` 新别名；`tui.tsx` 新增 `sessionModels` 事件映射 + `modelInfoFor/modelTagFor/modelLineFor/modelFullFor`、`TaskItem.model/full`、`TaskRow` 两行式（标题 + 不缩进灰色模型行，`wrapMode="none" truncate`）、`Divider` 细线、`StatusCard` 双组与 `🔮 模型` 行、`showQuota` 分组/拆分/模型行、探针 `mmPayg=`；单测 124 → 172 项；esbuild 95.2 kb / 0 错误；无头探针 `model events subscribed`、`quota ds=ok glm=ok mm=ok mmPayg=ok mmHost=www.minimax.cn errors=-`、`commands statusline,quota,completed`、无 LoadError、探针进程 0 残留。对抗审查（reviewer 因 M Plan 2056 供给失败 → 按量 `reviewer-api` 完成，台账 9/9）：修 P1×2（今日「订阅内」补 `mmPlan` 守卫、模型事件通道加探针判据）+ 10 项 P2（钱包失效码去 2062、阈值乱序回落、`wrapMode="none"`、`model` 偏好、ref 按值比较、agent 按 id/name 匹配、gone 原因入 errors、单测补 USD/截断/乱序/多套餐凭据），保留 3 项（无 `general` 仍判 gone 但留痕；展开态随模型切换重置接受；原主题色问题在随后的界面修订中改掉）。已推送 `origin/main`（代码两提交 + 收工文档提交 + 发版文档提交），已创建 annotated tag `v1.9.0` 与 GitHub Release（latest），robocopy 部署（与 HEAD 逐字节一致）。验收与观察点见接续指引。

@@ -2,13 +2,13 @@
 
 上游 opencode 的实测结论，是设计依据，不要重新猜。编号固定不变，其他文档按「事实 N」引用；动相关代码前先读对应的那一条。
 
-[历史内容已脱敏]
+调查与修订：2026-10-22 调查，2026-10-23 实装载修正；来源：zread 知识库 + anomalyco/opencode 源码直读 + 实测。
 
 以下均为查证过的结论，可直接作为设计依据，不要重新猜：
 
 上游 opencode 迭代快，API 以实测为准：本文档的事实清单若与最新源码冲突，以源码为准并回写本文件
 
-「事实全文」出自 2026-12-23 瘦身前的 AGENTS.md（`git show 67ee754:AGENTS.md`），各条按句拆成了段落，文字未改。
+「事实全文」出自 2026-12-23 瘦身前的 AGENTS.md（见历史提交中的旧版），各条按句拆成了段落，文字未改。
 
 原文里的指针对照：「事实 N」在本文件；「第 N 条」「技术进度」在 `docs/progress.md`；「接续指引」和验收清单在 `docs/handoff.md`；「开发工作流」「提交」「发布」在 `docs/workflow.md`；收工快照在 `docs/snapshots.md`；「本文件」「本文档」指当时的 AGENTS.md。
 
@@ -34,10 +34,10 @@
 - 事实 18｜TUI 通知语义与命中重复的三个来源
 - 事实 19｜USD/CNY 显示汇率
 - 事实 20｜opencode 2.4.1 核对（2026-11-25 源码实锤：tag v2.3.0 `a6b15d3` 对 v2.4.1 `6f05140`，两棵源码树按 blob SHA 求差集后只读相关 diff；全仓 5235 个 blob 变更）
-[历史内容已脱敏]
-[历史内容已脱敏]
+- 事实 21｜MiniMax M Plan 配额接口（2026-12-04 实测，官方 CN 端点）
+- 事实 22｜智谱配额 `percentage` 口径（2026-12-04 实测）
 - 事实 23｜配额订阅失效信号（2026-12-11 查证，v1.8.0 落地）
-[历史内容已脱敏]
+- 事实 24｜v1.9.0 订阅/算力显示口径 + 实时模型/effort（2026-12-22 实测 + opencode v2.6.4 源码）
 
 ## 事实全文
 
@@ -103,7 +103,7 @@ TUI 只是客户端（`opencode attach <url>` 可重连运行中的服务器）�
 
 ### 事实 15｜客户端数据层断连语义
 
-[历史内容已脱敏]
+（2026-10-26 源码实锤，`packages/client/src/solid/data.ts`）：shell 列表仅由 `shell.created/exited/deleted` 事件 + 主动 `sync()` 维护；断连时数据层把全部读缓存标记失效（等各 UI 自行重取，头注原话 "active UI owners decide what to sync again"），`server.connected` 重连处理只重拉 session.active/location/vcs/project **不含 shell**；SSE 断连间隙（网络抖动/合盖休眠）丢失的 shell 事件**永不重放** → 只在装载时 sync 一次的插件从此永远看不到这些 shell（v1.1.1「侧栏无任务/内置面板却有」偶发根因；内置任务面板走消息流、断连失效后打开会重拉，故两边分歧）。对策（v1.1.2）：插件订阅 `server.connected` 自行重同步（shell + 已 hydrate 的 root families + 终端 + fallbackHydrate），另加 60s 兜底 poll。断连间隙**退出**的 shell 同样丢事件 → 幽灵行（永显在跑），全量 shell 重同步整体替换列表、一并治愈。`session.active`（第 4 通道的 status）重连时宿主会自愈，抗断连性天生更好。SSE 重连退避 1s→30s、16ms 事件批处理
 
 ### 事实 16｜shell 按 location 分桶，无参读取只见默认桶
 
@@ -137,27 +137,27 @@ TUI 只是客户端（`opencode attach <url>` 可重连运行中的服务器）�
 
 ⑤**内置 prompt footer 变拥挤**：改用 `busyCounts()`（新文件 `routes/session/composer/tabs.ts`，口径=当前会话的 codemode 脚本 job + 家族内 `running` 或名下有 listed job 的子代理 + `metadata.sessionID` 等于当前会话的 shell）显示 `scripts · subagents · shells`，与 `FooterBadge` 同行，窄终端下需留意截断（2026-11-25 晚用户目测：内置计数在右、徽标在左，不冲突；极窄窗口未测）。
 
-⑥**2.4.1 基线全绿**（同日）：esbuild 0 错误（66.7 kb）、`npm test` 65 项通过、无头探针 setup / footer body / jobs / stats today / quota / commands 全部正常且 `plugin reconciliation completed plugins=15`；用户反馈 v1.6.3 实测多日各功能符合要求（按时间线主要在 2.3.0 上，不构成 2.4.1 的回归证据）；2.4.1 上 2026-11-25 晚做过一轮真实 TUI 短测，用户反馈通过（范围与未覆盖项见 `docs/snapshots.md` 的 2026-11-25 快照 ⑦）。
+⑥**2.4.1 基线全绿**（同日）：esbuild 0 错误（66.7 kb）、`npm test` 65 项通过、无头探针 setup / footer body / jobs / stats today / quota / commands 全部正常且 `plugin reconciliation completed plugins=15`；v1.6.3 在多日使用中符合要求（按时间线主要在 2.3.0 上，不构成 2.4.1 的回归证据）；2.4.1 上 2026-11-25 晚做过一轮真实 TUI 短测，用户反馈通过（范围与未覆盖项见 `docs/snapshots.md` 的 2026-11-25 快照 ⑦）。
 
 ⑦**方法备忘**：`gh api repos/anomalyco/opencode/commits/<tag>` 取 commit → `git/trees/<sha>?recursive=1` 取两棵树的 blob SHA 做差集 → 只对相关文件 `contents/<path>?ref=<tag>`（base64）下载后 `git diff --no-index`；TUI 日志 `~/.local/share/opencode/log/opencode.log` 按 `component=plugin` 可查 reconcile 结果（`plugins=N`）。「相关文件」应从 `tui.tsx`/`statusline.ts` 的 API 调用机械推导——本次为手选，事后按复审建议补做机械核对：①生成的客户端类型 `packages/client/src/promise/generated/types.ts` 两版对比，顶层声明 866→902，新增 65、删除 29（全为 `Schedule*`），同名而正文有变的仅 10 个且全为增量（新增可选字段 / 联合成员 / 入参放宽）——与插件相关的为 `JobInfo`（+`JobVideo | JobCodeMode`）、`ExperimentalJobListInput.kind`（+video / codemode）、`ModelType` 与 `ModelListInput.types`（+video）、`ModelInfo.experimental.speed`、`EventSubscribeInput` / `V2Event`（+`job.updated`），其余为 `ConfigEntry` / `ExperimentalFileWriteInput` / `VoiceModel`；
 
 ②处理器层按 blob SHA 比对：`handlers/session.ts`、`handlers/vcs.ts`、core 的 `vcs.ts` / `credential.ts` / `session/stats.ts` 两版相同，`handlers/credential.ts` 只改了 remove（插件只读）、`handlers/model.ts` 只去掉了等待插件。
 
-[历史内容已脱敏]
+⑧**覆盖缺口（2026-11-25 对抗审查提出，已读源码核实）**：2.4.1 新增 Code Mode 脚本 job（`core/src/codemode/job.ts`，v2.3.0 无此文件）——开启 `full_codemode` 开关后，每次脚本执行都经 `jobs.start` 成为 `kind:"codemode"` 的 job，前台最多阻塞 2 分钟（或调用自带的 `timeout`），超时或调用带 `background:true` 即转后台、工具调用先返回，会话可以空闲而脚本仍在跑；本插件只轮询 `kind:"subagent"`，这类脚本**不进任务栏**，而内置 footer 会显示 `scripts`——正对「能不能关机」场景。非回归（2.3.0 无此 job 类型）。开关解析见 `core/src/flag/resolve.ts`：优先级为 `OPENCODE_FLAGS`（`key` / `-key` / `all`）> 配置的 `experimental.<key>`（及 `experimental.all_flags`）> 默认（仅 `local` / `dev` 渠道开启，release 一律关闭）。release 渠道默认关闭；可按上文优先级通过 `OPENCODE_FLAGS` 或配置 `experimental.<key>` 开启（`codemode/job.ts` 注释称 `timeout` / `background` 入参仅 `full_codemode` 下存在）。若将来默认开启，此缺口会从边缘变成主流，升级 opencode 时须复查；可与 `job.updated` 接入一并决定是否放宽 `kind`。
 
-[历史内容已脱敏]
+### 事实 21｜MiniMax M Plan 配额接口（2026-12-04 实测，官方 CN 端点）
 
-[历史内容已脱敏]
+`GET https://www.minimax.cn/v1/token_plan/remains`，`Authorization: Bearer <订阅 Key>` + `Content-Type: application/json`；直连返回 200 且可解析。响应形状：顶层 `model_remains`（数组）+ `base_resp{status_code,status_msg}`；实测响应只有一条 `model_name="general"`（无 `video`）。条目字段：`start_time`/`end_time`/`weekly_start_time`/`weekly_end_time` 是**毫秒 epoch**（`end_time-start_time` 恰好 5h、周窗口恰好 7d）；`remains_time`/`weekly_remains_time` 是**剩余时长毫秒**（不是时间戳）；`current_interval_remaining_percent`/`current_weekly_remaining_percent` 是**剩余百分比**（已用 = 100 − 剩余）；`current_interval_total_count`/`current_interval_usage_count`/`current_weekly_total_count`/`current_weekly_usage_count` 在 M Plan 下**全为 0**（按百分比计，计数不可用）；`current_interval_status`/`current_weekly_status` 实测为 1（语义未查证，插件不使用）。M Plan 语义（platform.minimax.cn 文档）：Go/Explore/Build 档的 M4、图片、视频**只消耗周额度**，其他模型同时消耗 5h 与周；Scale 只有周窗口；窗口自首次使用起算、到期刷新；订阅 Key 不能与按量 Key 混用。opencode 侧 provider id = `minimax-cn-coding-plan`（显示名 `MiniMax Token Plan (minimax.cn)`，baseURL `https://api.minimax.cn/anthropic/v1`），凭据在 credential store 中 `type=key`。第三方报告的 `api.minimaxi.com` 同路径与旧路径 `/v1/api/openplatform/coding_plan/remains` 实测同样返回 200 且形状一致，但按既定决定**只用官方 CN 主机**（不把订阅 Key 发往第二个域名）。
 
 **订阅制金额口径**：`session.stats` 的 MiniMax cost 是目录按量价而非真实支出——插件总额保持不变，只在 `/quota` 把 MiniMax 分摊标注「订阅内」并附一行 M Plan 说明；**标注以套餐接口确实应答为前提**（`q.minimaxFive || q.minimaxWeek`），按量 Key 的真实支出不加标注（对抗审查指出首版按「有 MiniMax 花费」标注，会把真金白银说成不扣费）。
 
-[历史内容已脱敏]
+### 事实 22｜智谱配额 `percentage` 口径（2026-12-04 实测）
 
-[历史内容已脱敏]
+`GET https://open.bigmodel.cn/api/monitor/usage/quota/limit` 的 `data.limits[]`（`type="CREDIT_LIMIT"`）字段只有 `currentValue / nextResetTime / number / percentage / remaining / type / unit / usage`，**没有 `total`**。实测 5h 条目（`unit=3,number=5`）与周条目（`unit=6,number=1`）均满足 `remaining + currentValue ≈ usage`（即 `usage` 实为额度上限、`currentValue` 为已用），`percentage` = 已用百分比（`(usage - remaining) / usage` 截断取整）。所以插件把 `percentage` 当**已用**、低配额阈值 `≥80` 是对的；首版 footer 曾漏报周窗口（见进度 14②）。
 
 ### 事实 23｜配额订阅失效信号（2026-12-11 查证，v1.8.0 落地）
 
-[历史内容已脱敏]
+三个配额接口出错时**不一定**返回 HTTP 错误码，判定必须看响应体；而 sticky last-good（事实 13）会把「订阅已过期」当成「瞬时失败」永久保留旧行——这是过期/取消订阅后仍显示旧行的根因。
 
 **MiniMax** `GET /v1/token_plan/remains` 出错也返回 HTTP 200，看 `base_resp.status_code`：官方文档写 `1016` = API Key 无效、`1003` = Key 无权限或 GroupId 不匹配；第三方插件文档写 `2062` = 没有生效中的订阅、`1004` / `2049` = Key 被拒或区域不对（**未实测**）。
 
@@ -165,23 +165,23 @@ TUI 只是客户端（`opencode attach <url>` 可重连运行中的服务器）�
 
 **DeepSeek** 是余额制，没有「过期」概念，只有 HTTP 401/403（Key 被拒）才算失效。v1.8.0 口径：每个 provider 带 `ok | none | gone | error` 状态，只有白名单里的明确信号（HTTP 401/403；MiniMax `2062`/`1016`/`1003`/`1004`/`2049`；智谱 `401`/`1000`/`1001`/`1003`/`1005`/`1309` 或无 `CREDIT_LIMIT`）才隐藏，其余（超时、5xx、429、未知错误码、智谱 `percent missing`）一律保留上次好值；隐藏立即生效、每 5 分钟刷新自愈；`OC_TASKBAR_HIDE` 可手动隐藏。
 
-[历史内容已脱敏]
+### 事实 24｜v1.9.0 订阅/算力显示口径 + 实时模型/effort（2026-12-22 实测 + opencode v2.6.4 源码）
 
-[历史内容已脱敏]
+①**MiniMax 两条凭据**：opencode 2.6.4 的 credential 表（SQLite `~/.local/share/opencode/opencode.db`）可同时有 `minimax-cn-coding-plan`（M Plan 订阅）与 `minimax-cn`（按量算力）；实测凭据表可同时存在套餐与按量条目（以及其余 provider 的凭据）。
 
 ②**套餐接口与 Key 类型无关**：`GET https://www.minimax.cn/v1/token_plan/remains` 用按量 Key 也返回 200 + `status_code=0`，窗口与 M Plan Key 完全一致（实测窗口字段与订阅状态一致，周额度用满时 `weekly_status=2`）；插件仍让 M Plan 通道**只认套餐凭据**（`…coding-plan`/`…token-plan`）+ `MINIMAX_API_KEY`，不拿按量 Key 顶替（避免跨账号误读；删凭据即隐藏）。
 
-③**算力余额接口**：`GET https://api.minimax.cn/account/query_balance` + `Authorization: Bearer <普通 Key>`，HTTP 200，`base_resp.status_code` + `available_amount / cash_balance / voucher_balance / credit_balance / owed_amount`（字符串金额；实测 available 123.45 = 100.00 + 23.45 + 0 − 0，按量消费时金额会变化），任一 MiniMax Key（按量或套餐）返回同一账号钱包。
+③**算力余额接口**：`GET https://api.minimax.cn/account/query_balance` + `Authorization: Bearer <普通 Key>`，HTTP 200，`base_resp.status_code` + `available_amount / cash_balance / voucher_balance / credit_balance / owed_amount`（字符串金额；实测 `available_amount` 与 `cash_balance`、`voucher_balance`、`credit_balance`、`owed_amount` 满足加和关系，按量消费时金额会变化），任一 MiniMax Key（按量或套餐）返回同一账号钱包。
 
 **不在公开推理文档里**（文档的 `GET https://api.minimax.cn/v1/admin/balance` 要 Admin Key，普通 Key 返回 403 `token_type_mismatch`），是 MiniMax 官方 CLI 在用的端点（第三方文档）。Key 被拒时**HTTP 仍 200 + `base_resp.status_code=1004`**（套餐接口 msg "login fail…"，余额接口 msg "cookie is missing…"）→ MiniMax 的拒绝判定必须看响应体 `base_resp`，`getJson` 只认 HTTP 401/403 不够。
 
 ④**钱包阈值统一**：DeepSeek 与 MiniMax 算力共用一套规则（原 DeepSeek 20 元单阈值改掉）：≤¥50 黄、≤¥10 或欠费>0 红，`OC_TASKBAR_PAYG_LOW=50,10` 覆盖；`QuotaLine.severity`（1/2）用于无百分比的余额行，`quotaLevel` 优先用它；`lowProviderCount` 把 MiniMax 钱包单列（M Plan 与钱包各算一个，最多 4）；`OC_TASKBAR_HIDE` 增 `mmplan` / `mmpayg`（别名 `mmbalance`），`minimax`/`mm` 同时隐藏两条通道。
 
-[历史内容已脱敏]
+⑤**到期自动消失判定矩阵**：套餐端点 HTTP 401/403 或 `base_resp.status_code ∈ {2062,1016,1003,1004,2049}` → gone；`model_remains` 为空或无 `general` → **改判 gone**（v1.8.0 当瞬时错误 → sticky 永久留旧行，这是「到期后还在」的根因）；窗口 `end_time`/`weekly_end_time` 早于现在 15 分钟以上（`MINIMAX_EXPIRY_GRACE_MS`）→ 该窗口隐藏，两个都过期 → gone；未知错误码/超时/5xx → 保留上次好值。真到期响应无法在有效订阅上直接复现，由单测注入覆盖。
 
 ⑥**花费拆分**：`session.stats` 按 provider id 区分 `…coding-plan`（订阅内）与 `minimax-cn`（算力），`minimaxCostSplit(stats)` 拆 `{plan, payg}`；v1.8.0 把两者合并且只要 M Plan 应答就整笔标「订阅内」——按量真金白银被说成不扣费，已改。
 
-⑦**分组标题不用颜色也不用加粗**：两组标题 `▌ 订阅` / `▌ 算力` 均为正文白色 `text.base`——用户试过 `action.primary.*`（白/对比白）、`feedback.info`（青蓝）、`hue.interactive[200]`（杂色）、`syntax.type`（暖金），均不满意，最终全部换回白色，分组靠 `▌` 与 `─` 细线；**加粗在用户 wezterm 不可见**（`JetBrainsMono Nerd Font` 字重固定 Medium、无 bold 规则；`<b>` 在 OpenTUI 合法且官方侧栏在用，但该字体下无视觉差异）→ 新加行不用 `<b>`。每个厂商一行、`wrapMode="none"`、空组连标题一起隐藏。用量卡模型行图标 `🔮 模型`（原 `🤖` 与子代理混淆，`⚙️` 用户反馈太小）。
+⑦**分组标题不用颜色也不用加粗**：两组标题 `▌ 订阅` / `▌ 算力` 均为正文白色 `text.base`——曾试过 `action.primary.*`（白/对比白）、`feedback.info`（青蓝）、`hue.interactive[200]`（杂色）、`syntax.type`（暖金），均不满意，最终全部换回白色，分组靠 `▌` 与 `─` 细线；**加粗在既有终端环境不可见**（`JetBrainsMono Nerd Font` 字重固定 Medium、无 bold 规则；`<b>` 在 OpenTUI 合法且官方侧栏在用，但该字体下无视觉差异）→ 新加行不用 `<b>`。每个厂商一行、`wrapMode="none"`、空组连标题一起隐藏。用量卡模型行图标 `🔮 模型`（原 `🤖` 与子代理混淆，`⚙️` 反馈太小）。
 
 **模块分隔**：暗灰 `─`×20 细线（`text.muted`、`truncate`）只在三处——顶部指标（以模型行结尾）/ 订阅、算力最后一行 / Git、Git / 后台任务标题；订阅与算力之间**不分隔**；相邻模块为空时细线隐藏。
 
@@ -189,7 +189,7 @@ TUI 只是客户端（`opencode attach <url>` 可重连运行中的服务器）�
 
 **钱包失效码**：`account/query_balance` 用单独集合 `{1016,1003,1004,2049}`（1004 实测；2062 是套餐语义，不得隐藏钱包）；`track` 的 gone 分支也把原因写进 `errors`（`<provider>: gone: …`）→ 探针 `errors=` 可见。
 
-[历史内容已脱敏]
+⑨**opencode 升级**：2026-12-22 核实上游已到 **2.6.4**（`--version`），此前基线为 2.4.1——本插件用到的 data/route/凭据 API 全部仍在（`session.list/get/family/cost/status/sync`、`message.list/sync`、`data.on`、`client.shell.list({location})`、`experimental.session.stats`、`experimental.job.list`、`experimental.persistentPty.list`、`vcs.status`、`credential.list`）；事实 15–20 未逐条重测，但基线三件套在 2.6.4 全绿（见进度 16）。
 
 ## 设计决定（用户拍板，要改先问）
 

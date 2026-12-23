@@ -1,23 +1,25 @@
 # 往期收工快照归档
 
-本文件保存从 AGENTS.md 迁出的收工快照，按日期排列：每条以 `## <日期>` 开头，正文是一行 `- **收工快照（日期）**：…`。快照按当时原样保留，不随后续事实变化改写；当前状态看 `docs/handoff.md`。
+本文件保存从 AGENTS.md 迁出的收工快照，按日期排列：每条以 `## <日期>` 开头，正文是一行 `- **收工快照（日期）**：…`。为公开仓库的隐私，快照已做脱敏：移除了会话 ID 与其他会话、机器网络/临时目录、私有仓引用和用户原话，只保留工程结果；当前状态看 `docs/handoff.md`。
 
 原文里的指针对照：快照里的「接续指引」在 `docs/handoff.md`，「开发工作流」「提交」「发布」在 `docs/workflow.md`，「事实 N」「已验证事实」在 `docs/facts.md`，「第 N 条」「技术进度」在 `docs/progress.md`；「本文件」「本文档」指当时的 AGENTS.md。
 
 ## 2026-11-25
 
-- **收工快照**：[历史快照已脱敏]
+- **收工快照（2026-11-25）**：①**仓库**：当天提交 6 个——单测入库、opencode 2.4.1 核对文档、api-notes 补充、审查修正合并提交、收工文档、收工后的文档措辞修正。工作区干净、无 stash；仓库无 CI 工作流，最新 Release 仍为 v1.6.3（当天只有文档与测试，未发版）。②**基线**：收工复跑全绿——esbuild 66.7 kb / 0 错误、`npm test` 65 项通过、无头探针 `plugins=15` 无 LoadError（插件运行时代码当天零改动）。③**后台任务**：收工探针显示 `jobs 0 running=0`、`agents=0`、`terminals=0`，无 `--print-logs` 残留进程；审查子代理均已结束。④**部署副本**：代码与 HEAD 一致，仅差 5 个文档文件（AGENTS.md、CHANGELOG.md、两份 README、docs/api-notes.md）——下次有代码改动 robocopy 时一并同步。⑤**环境**：opencode v2.4.1 + Node v24.22.3；git 直连 GitHub 成功。⑥**临时文件**：本会话及其审查子代理在临时目录下产生的文件已清除。⑦**遗留**：`zhipuPercent` 修复后来在 v1.7.0 完成。2026-11-25 晚做过一轮真实 TUI 短测并反馈通过：本目录 shell、其他目录 shell、后台子代理各一项；短测未覆盖：斜杠命令、人民币显示、`/completed`、用量卡各字段、持久终端、断连重同步与幽灵清理、多个子代理并发与失焦通知、服务重启、极窄窗口下的 footer。审查修正的两个提交已合并为一个；提交邮箱已改为 noreply。
+
 ## 2026-12-04
 
-- **收工快照**：[历史快照已脱敏]
+- **收工快照（2026-12-04）**：①**仓库**：当天 6 个提交完成 v1.7.0——`zhipuPercent` 修复、MiniMax M Plan 显示适配、审查修复、CHANGELOG 链接引用、发版文档、收工文档。工作区干净，`main` 与 `origin/main` 一致；Release v1.7.0 为 latest；仓库无 CI 工作流；往期收工快照已迁至 `docs/snapshots.md`。②**基线**：收工复跑全绿——esbuild 74.1 kb / 0 错误、`npm test` 95 项通过、无头探针 `stats today cost=…` / `quota ds=ok glm=ok mm=ok mmHost=www.minimax.cn errors=-` / `commands statusline,quota,completed`，日志 `plugin reconciliation completed plugins=15` 无 LoadError，探针进程 0 残留；代码文件自审查修复起未再改动。③**后台任务**：探针显示无本会话后台任务。④**部署副本**：代码文件与 HEAD 逐字节一致，仅差文档（AGENTS.md / CHANGELOG.md / docs/snapshots.md）——纯文档提交不必 robocopy；下次有代码改动时一并同步，**robocopy 后必须重启 TUI 再验收**。⑤**验证覆盖**：v1.7.0 重启 TUI 后复核三条（侧栏配额三块、`/quota` 各行、footer 周百分比）通过（概括性反馈）。仍未目测：MM 5h 已用行、footer 周 ≥80%、按量 Key 下不标「订阅内」、`zhipu: percent missing`、极窄窗口下的 footer；既有功能（残影 / 通知 / 切 tab）本次未回归。⑥**隐私复核**：全历史按密钥 / 令牌模式扫描 0 命中；无手机号 / 证件号 / 真实姓名 / 带用户名的绝对路径 / IP；PNG 无文本与 EXIF 元数据、SVG 无作者元数据。⑦**环境与临时文件**：opencode v2.4.1 + Node v24.22.3；本次产生的临时文件已清理。⑧**待办 / 遗留**：无代码遗留、无待用户处理项；候选增强与观察点见接续指引。
 
 ## 2026-12-11
-- **收工快照**：[历史快照已脱敏]
+
+- **收工快照（2026-12-11）**：①**仓库**：v1.8.0 两个提交——主体（配额着色 / footer 计数 / 隐藏失效订阅 + 单测 + 两份 README + CHANGELOG 条目）与发版提交（`package.json` 1.8.0、CHANGELOG `[1.8.0]` 段与链接引用、AGENTS.md 进度 / 事实 / 接续指引 / 快照归档）；annotated tag `v1.8.0` 指向发版提交。往期收工快照已迁至 `docs/snapshots.md`。②**基线**：代码自主提交后未再改动——esbuild 77.7 kb / 0 错误、`npm test` 124 项通过、无头探针 `quota ds=ok glm=ok mm=ok mmHost=www.minimax.cn errors=-` / `commands statusline,quota,completed`、日志 `plugin reconciliation completed plugins=15` 无 LoadError、探针进程 0 残留；带 `OC_TASKBAR_HIDE=minimax, GLM` 的探针为 `quota ds=ok glm=none mm=none`（手动隐藏在真实宿主里生效）。③**后台任务**：探针无本会话任务。④**部署副本**：`statusline.ts` / `tui.tsx` / `test/statusline.test.mjs` 与 HEAD 逐字节一致；`package.json` 仍是 1.7.0——发版只改版本号，**未再 robocopy**，以免热重载影响已经验收过的 TUI；下次有代码改动时一并同步，**robocopy 后必须重启 TUI 再验收**。⑤**验证覆盖**：重启 TUI 后概括确认显示正常（GLM 周窗口红色而 5h 白色、footer 单行 `⚠ 配额 N`、`OC_TASKBAR_HIDE=minimax` 三处都不显示、全部隐藏时 `/quota` 不出「未找到凭证」；未逐项复述）。仍未目测：真实过期/退订触发的隐藏（由单测用注入响应覆盖）、极窄窗口下 footer 不折行、智谱 `1309` 与 MiniMax `2062` 的真实响应；既有功能（残影 / 通知 / 切 tab）本次未回归。⑥**审查**：对抗审查两轮——首轮 10 项（修 6 项：全隐藏时 `/quota` 静默、阈值按显示取整、`OC_TASKBAR_HIDE` 解析改 `Map`、注入 env 口径统一、`at` 语义、版本号与 CHANGELOG 段回退；保留 4 项并说明理由）；二轮只审修复部分，结论通过，另修两处 P2（`/quota` 提示条件精确化、探针备注加 `note` 前缀）。⑦**隐私复核**：本次 diff 未新增密钥 / 令牌 / 账号；README 只写配额接口域名；提交邮箱为 GitHub noreply 地址。⑧**待办 / 遗留**：无代码遗留、无待用户处理项；候选增强与观察点见接续指引。
 
 ## 2026-12-22
 
-- **收工快照**：[历史快照已脱敏]
+- **收工快照（2026-12-22）**：①**仓库**：v1.9.0 代码两个提交（主体 + 界面修订：两行任务模型行 / `🔮` 图标 / 白色标题 / 三处分隔线）+ 收工文档提交 + 发版文档提交；已推送 `origin/main`，annotated tag `v1.9.0` 与 GitHub Release（latest）已创建；仓库无 CI 工作流；上一版 Release 为 v1.8.0。当日完成一次全历史重写，tag 与 GitHub Release 已同步重建。代码 + 单测 + 两份 README + CHANGELOG `[1.9.0]` + `package.json` 1.9.0 + 文档同步；往期收工快照已归档。②**基线**：esbuild 95.2 kb / 0 错误、`npm test` 172 项通过、无头探针 `model events subscribed` / `quota ds=ok glm=ok mm=ok mmPayg=ok mmHost=www.minimax.cn errors=-` / `commands statusline,quota,completed` / `stats today cost=<redacted>`、日志无 LoadError、探针进程 0 残留。③**部署副本**：robocopy 后 `statusline.ts` / `tui.tsx` / `package.json` / `test/statusline.test.mjs` 与仓库逐字节一致；**robocopy 后须重启 TUI 再验收**。④**验证覆盖**：单测覆盖余额解析 / 阈值 / 拒绝码 / 到期规则 / 双通道取 Key / 花费拆分 / 模型标签与 `modelLine`（172 项）；真实端点由探针验证订阅窗口与算力余额均 `ok`。配色经多轮目测定稿为白色标题（`text.base`），用户已目测通过（概括性反馈）；截断 / 真实子代理事件流 / 真实到期响应仍未逐项目测（观察点）。⑤**审查**：对抗审查首轮覆盖台账全文件，结论「有条件通过」：修 P1×2（今日「订阅内」缺 `mmPlan` 守卫、模型事件通道无运行时判据）+ 10 项 P2（钱包失效码排除套餐专用的 2062、`OC_TASKBAR_PAYG_LOW` 乱序回落默认、任务行 `wrapMode="none"`、`model` 偏好独立开关、`rememberModel` 按值比较、agent 回退按 id 或 name 匹配、gone 原因写入 errors/探针、单测补 USD 换算 / 截断 / 乱序 / 多套餐凭据）；保留 3 项并说明理由。界面修订后二轮对抗审查通过，另修文档与标题一致性、细分隔线、任务标题截断、30 秒完成残影模型行。修正后重跑三件套与 robocopy 全绿。⑥**隐私复核**：diff 未新增密钥 / 令牌 / 账号；实测只读 GET、未打印密钥；文档只写接口域名与「query_balance 未公开」。⑦**待办 / 遗留**：无待办；v1.9.0 已发布（tag `v1.9.0` + GitHub Release latest），用户已目测通过（概括性反馈）；代码与文档无遗留。⑧**收工清点**：后台任务无、残留进程 0、临时文件已清理；部署副本与仓库 9 个文件 SHA256 一致。
 
 ## 2026-12-23
 
-- **收工快照**：[历史快照已脱敏]
+- **收工快照（2026-12-23）**：本轮是工程整理，没有改任何用户可见的行为。随后发布修订版 v1.9.1：没有新功能也没有缺陷修复，只有内部重构、开发工具和文档。①**仓库**：AGENTS.md 瘦身、提交说明钩子、探针脚本、`labels.ts` 抽离与单测、对抗审查修正、效果实测记录、发版提交；仓库无 CI 工作流，最新 Release 是 v1.9.1。AGENTS.md 从 83,669 字节降到 3,016 字符（5,516 字节），预算 12,000 字符。遥测实测（只取计数）：新会话挂载的指令从 76,584 字符降到约 28,400 字符，其中 AGENTS.md 一项从 60,640 降到约 14,100；`reviewer-api` 子代理首请求从 3.5 万 tokens 左右降到 9,026，含审查分片使提示词变短的影响。②**基线**：esbuild 95,249 字节 / 0 错误；`npm test` 459 项全过（`statusline.ts` 175 项、`labels.ts` 284 项）；`scripts/probe.ps1` 真实运行 `PROBE PASS`，12 项全过、残留 0、日志 `plugins=15` 且无 LoadError。③**部署副本**：robocopy 后 26 个受版本管理的文件与仓库 SHA256 一致。robocopy 之后须重启 TUI 再目测。④**验证覆盖**：文档无损校验 248 处无缺失，唯一有意改动的一句是 `docs/workflow.md` 的「提交邮箱」；`labels.ts` 的变异检查 61 条全部杀死；探针的反向测试三条退出码依次是 1、2、2；钩子输入检查符合预期；探针的滚动保留用假文件触发过。没有覆盖到的只有真实 TUI 里的目测，待用户做。⑤**审查**：三片对抗审查（代码、工具、文档），首轮均「有条件通过」；修正后工具片和代码片通过、文档片补齐本快照后通过；复审意见的修正没有再审第三轮，由 ②④ 的测试结果作证。⑥**隐私复核**：没有新增密钥、令牌或账号；探针脚本不打印今日花费和配额的错误原因；公开文档不抄 noreply 地址、本地路径不带用户名。⑦**待办 / 遗留**：待用户重启 TUI，按 `docs/handoff.md` 的「目测预期」核对；候选增强与候选重构见 `docs/handoff.md`。⑧**收工清点**：收工时本会话没有在跑的后台任务；本次临时文件已清理。
