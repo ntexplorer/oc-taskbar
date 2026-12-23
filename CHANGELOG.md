@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format is based on 
 Historical note: the `v0.1`–`v1.1.2` milestones predate consistent `package.json` version bumps (for example, the `v1.0` tag contains `"version": "0.0.1"`). Tag names follow the milestone names used in the project notes; `package.json` has been aligned from `v1.2.0` onward.
 
 ## [Unreleased]
+### Added
+- `scripts/probe.ps1`: the headless probe as a script. It starts the client, waits 14 seconds, cleans up only the processes it started, and prints one pass/fail verdict per check plus the number of leftover processes. It never echoes the probe log and does not print the day's cost, because this repository is public. Exit code 0 on pass, 1 on fail, 2 when the client could not be started.
+- Unit tests for the language detection, shell-command classification and label helpers in `labels.ts` (`test/labels.test.mjs`, 254 tests; 426 in total).
+- A `commit-msg` hook that rejects commit messages starting with a byte-order mark. Enable it with `git config core.hooksPath .githooks`.
+### Changed
+- The pure label helpers moved verbatim from `tui.tsx` into `labels.ts` (language detection, the zh/en text packs, shell-command classification, the shell and sub-agent labels). `tui.tsx` imports them; no behavior change.
+- `AGENTS.md` is now a short resident layer of hard rules, commands and an index. Verified upstream facts, the history by version, workflow details and the handoff state moved to `docs/facts.md`, `docs/progress.md`, `docs/workflow.md` and `docs/handoff.md`.
 
 ## [1.9.0] - 2026-12-22
 ### Added

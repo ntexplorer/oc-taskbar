@@ -42,6 +42,8 @@ opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可�
 
 ## 验证循环
 
+> **现行（2026-12-23）**：`labels.ts` 拆出后，esbuild 打包 93.0 kb / 0 错误，`npm test` 426 项全过（`statusline.ts` 172 项加 `labels.ts` 254 项），探针跑 `pwsh -NoProfile -File scripts\probe.ps1`。下面的数字是历史参照。
+
 改 tui.tsx → **基线三件套**（① `npx.cmd --yes esbuild tui.tsx --bundle --packages=external --format=esm --jsx=automatic --jsx-import-source=@opentui/solid --outfile=<临时文件>`，v1.6.3 为 66.7 kb / 0 错误、v1.7.0 为 74.1 kb / 0 错误、v1.8.0 为 77.7 kb / 0 错误、v1.9.0 为 95.2 kb / 0 错误；
 
 ② `npm test` = `node --test`，跑 `test/statusline.test.mjs`（v1.6.3 为 65 项、v1.7.0 为 95 项、v1.8.0 为 124 项、v1.9.0 为 172 项）；
@@ -55,6 +57,10 @@ opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可�
 ### 口径类判断别复制两份
 
 **口径类判断别复制两份**（2026-12-04：footer 漏了 GLM 周窗口；侧栏与 `/quota` 的「5h 已用才列」各写一份后漂移）——放 `statusline.ts` 纯函数并加单测，调用方只读函数
+
+### 改了 `labels.ts` 的行为之后
+
+**改了 `labels.ts` 的行为之后做一次变异检查**（2026-12-23）：`npm test` 全过只说明已有断言没被改坏。再在临时副本里把相关逻辑故意改坏，比如改一个比较符、删一个分支；每条变异跑一遍测试，确认都至少让一个用例失败。有变异活下来就补用例，直到全部杀死。仓库里的文件不动。2026-12-23 首轮 29 条变异杀死 27 条，活下来的是「`git show`、`git diff`、`git blame` 的查看类列表」和「`positional` 对 `/` 开头开关的剥离」；补 5 条用例并再加 2 条变异后，31 条全部杀死。
 
 ## 发布
 
