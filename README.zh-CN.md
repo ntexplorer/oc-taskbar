@@ -182,7 +182,7 @@ npx esbuild tui.tsx --bundle --packages=external --format=esm \
 
 `npm test` 运行 `statusline.ts` 的单元测试（`test/statusline.test.mjs`，基于 `node:test`，零依赖）。需要 Node 22.18+，以便通过类型剥离直接加载 `.ts` 模块。
 
-真实 TUI 验证：把目录复制到 `<config>/plugins/oc-taskbar`，重启 TUI，然后跑一个后台 shell 或子代理。设置 `OC_TASKBAR_PROBE` 可以看到 `store create #N`、`jobs N running=M`、`stats today`、`quota …`、`resync all (server.connected)` 等诊断行。
+真实 TUI 验证：把目录复制到 `<config>/plugins/oc-taskbar`，重启 TUI，然后跑一个后台 shell 或子代理。设置 `OC_TASKBAR_PROBE` 可以看到 `store create #N`、`jobs N running=M`、`stats today`、`quota …`、`resync all (server.connected)` 等诊断行。Windows 下可以用 `pwsh -NoProfile -File scripts\probe.ps1` 代替手工配方，它只输出逐项判定；必须单独运行，不要和其他命令并行。
 
 ## License
 

@@ -182,7 +182,7 @@ npx esbuild tui.tsx --bundle --packages=external --format=esm \
 
 `npm test` runs the `statusline.ts` unit tests (`test/statusline.test.mjs`, built on `node:test`, no dependencies). It needs Node 22.18+ so the `.ts` module loads through type stripping.
 
-For a real TUI check, copy the directory into `<config>/plugins/oc-taskbar`, restart the TUI, then run a background shell or subagent. Set `OC_TASKBAR_PROBE` to see `store create #N`, `jobs N running=M`, `stats today`, `quota …` and `resync all (server.connected)` lines.
+For a real TUI check, copy the directory into `<config>/plugins/oc-taskbar`, restart the TUI, then run a background shell or subagent. Set `OC_TASKBAR_PROBE` to see `store create #N`, `jobs N running=M`, `stats today`, `quota …` and `resync all (server.connected)` lines. On Windows, `pwsh -NoProfile -File scripts\probe.ps1` runs this probe for you and prints only pass/fail verdicts; run it on its own, not alongside other commands.
 
 ## License
 

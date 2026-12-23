@@ -40,7 +40,7 @@
 
 1. 构建：`npx.cmd --yes esbuild tui.tsx --bundle --packages=external --format=esm --jsx=automatic --jsx-import-source=@opentui/solid --outfile=<临时文件>`，要求 0 错误。
 2. 单测：`npm test`，要求全部通过。
-3. 探针：配方和健康判据在 `docs/workflow.md` 的「部署与无头探针」，单独运行。
+3. 探针：`pwsh -NoProfile -File scripts\probe.ps1`，要求最后一行是 `PROBE PASS`。必须单独运行，判定项和手工配方在 `docs/workflow.md` 的「部署与无头探针」。
 
 部署：`robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，然后重启 TUI 再目测。
 

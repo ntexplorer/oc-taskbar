@@ -20,6 +20,16 @@ opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可�
 
 ## 部署与无头探针
 
+> **现行（2026-12-23）**：跑 `pwsh -NoProfile -File scripts\probe.ps1`，基线三件套的第 ③ 步用它，不用手工配方。脚本做的事：设 `OC_TASKBAR_PROBE`、启动客户端、等 14 秒（`-Seconds N` 可改）、只清理自己启动的进程，输出逐项判定和最后一行 `PROBE PASS` 或 `PROBE FAIL`，退出码 0 通过、1 失败、2 客户端没起来。它不回显探针日志原文，也不打印今日花费的金额，只报这一行存在。判定项：
+>
+> - 必须出现的八行：`setup`、`store create #N`、`footer body`、`jobs N running=M`、`stats today cost=…`、`quota`、`commands statusline,quota,completed`、`model events subscribed`。
+> - 探针里的 `… fail` 行：`jobs`、`quota`、`commands`、`model events`、`stats today` 算失败；`fx`、`bucket`、`git` 等算警告。
+> - 某个配额 provider 是 `error`，或 `errors` 不是 `-`，只给警告。那是上游没应答，不是插件坏了；插件自己的失败会写 `quota fail` 行，已经由上一条判失败。
+> - TUI 日志里启动之后要出现带 `plugins=N` 的 reconcile 行，且没有 `LoadError`。
+> - 残留进程数必须是 0。
+>
+> 探针期间有其他任务结束（出现 `notify send` 行）会提示结果可能受干扰。临时文件在 `%TEMP%\opencode\probe-<时间戳>.{log,stdout.txt,stderr.txt}`。2026-12-23 验证：反向测试用假客户端（只睡眠、不写探针行），八行全判缺失、退出码 1、没有残留；真实运行两次全部通过、残留 0。
+
 `robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，TUI 热重载；无头探针：`Start-Process opencode.cmd --print-logs [-c]` 重定向日志 + 12s 杀进程（2026-10-23 实测 taskkill /T 只杀 cmd 壳、opencode.exe 子进程泄漏——上午探针累计泄漏 16 个僵尸进程连着服务；清杀法：`Get-WmiObject Win32_Process -Filter "name='opencode.exe'" | Where-Object CommandLine -match '--print-logs' | ForEach-Object { Stop-Process $_.ProcessId -Force }`）（注意 dump 文本是会话内容回显 + 增量渲染拆 cell，**不可 grep 验证渲染**，用 OC_TASKBAR_PROBE 或真实终端）。
 
 ### 2026-11-25 改进配方（实测 0 残留、不新建会话）
