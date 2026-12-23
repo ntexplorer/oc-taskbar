@@ -1,0 +1,22 @@
+#!/bin/sh
+# Reject a commit message that starts with a byte-order mark.
+#
+# Why: Windows PowerShell 5.1 writes a UTF-8 BOM with
+# `Set-Content -Encoding UTF8` (pwsh 7 does not), and `Out-File` there
+# defaults to UTF-16. Either way the mark ends up in the commit title.
+#
+# Enable in a clone:  git config core.hooksPath .githooks
+# Write the message as UTF-8 without a BOM:
+#   pwsh 7:              Set-Content -Encoding UTF8
+#   Windows PowerShell:  [IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))
+
+head_bytes="$(head -c 3 "$1" | od -An -tx1 | tr -d ' \n')"
+case "$head_bytes" in
+efbbbf | fffe?? | feff??)
+	echo "commit-msg: the message starts with a byte-order mark (UTF-8 BOM or UTF-16); rewrite it as UTF-8 without one." >&2
+	echo "  pwsh 7:              Set-Content -Encoding UTF8" >&2
+	echo "  Windows PowerShell:  [IO.File]::WriteAllText(\$p, \$s, [Text.UTF8Encoding]::new(\$false))" >&2
+	exit 1
+	;;
+esac
+exit 0

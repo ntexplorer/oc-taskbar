@@ -44,7 +44,7 @@
 
 部署：`robocopy <repo> "$env:USERPROFILE\.config\opencode\plugins\oc-taskbar" /MIR /XD .git`，然后重启 TUI 再目测。
 
-提交：conventional commits。多行或含引号的提交说明用 `write` 工具写临时文件再 `git commit -F`；提交或 amend 之后确认 `git status` 干净再推送。推送前先过对抗审查。
+提交：conventional commits。多行或含引号的提交说明用 `write` 工具写临时文件再 `git commit -F`；提交或 amend 之后确认 `git status` 干净再推送。在管道里匹配原生命令的中文输出之前，先把 `[Console]::OutputEncoding` 设为 UTF-8。推送前先过对抗审查。
 
 发布：改 `package.json` 版本和 `CHANGELOG.md`，提交，打 annotated tag，推送分支和 tag，`gh release create`。
 

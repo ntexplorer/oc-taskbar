@@ -4,6 +4,8 @@
 
 ## 环境
 
+> **现行（2026-12-23）**：opencode 会话的 shell 工具用 `pwsh -NoLogo -NoProfile -NonInteractive -Command` 启动，不加载 profile，`[Console]::OutputEncoding` 是 `gb2312`。要在管道里匹配或读取原生命令的中文输出，先在同一条命令开头执行 `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`。实测 `git show HEAD:AGENTS.md | Select-String '收工快照'`：设置前读到 49 行、0 命中，设置后 97 行、5 命中。下面「2026-12-04 同族新坑」的第 ② 条和「提交」一节的第 ② 条说的就是这个现象，根因是输出编码。
+
 opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可用，见事实 24⑨——**升级 opencode 后先跑「基线三件套」再对比源码树**）；CLI 用 `opencode.cmd`，PowerShell 会拦截 .ps1（`npx` 同理用 `npx.cmd`）；Node v24.22.3（自带 TS 类型剥离，单测直接 import `statusline.ts`）；插件**不需要** npm i / node_modules（peer 依赖由宿主提供）；**网络**：GitHub 直连时好时坏——坏时 `Recv failure: Connection was reset` 或无输出挂起（2026-11-25 上午实遇），同日晚间系统代理关闭时又直连可用；失败再开代理重试，网络命令一律加硬超时（git 另设 `GIT_TERMINAL_PROMPT=0`）。fetch 是否成功看退出码与 `.git/FETCH_HEAD` 的内容，不看其 mtime（fetch 一开始就截断该文件）。
 
 ### PowerShell 的坑
@@ -49,6 +51,8 @@ opencode **v2.6.4**（2026-12-22 核实，由 2.4.1 升级；插件 API 仍可�
 [历史内容已脱敏]
 
 ## 提交
+
+> **现行（2026-12-23）**：本仓启用 `.githooks/commit-msg`，提交说明以 BOM 开头会被拒绝，UTF-8 和 UTF-16 都拦。新克隆后执行一次 `git config core.hooksPath .githooks`；钩子脚本由 `.gitattributes` 固定为 LF 行尾。写说明文件用编辑器的 write 工具，或者 `[IO.File]::WriteAllText($p, $s, [Text.UTF8Encoding]::new($false))`：pwsh 7.7.1 的 `Set-Content -Encoding UTF8` 不带 BOM，Windows PowerShell 5.1 的带。提交邮箱已由仓库级的 `git config user.email` 固定，不用手工指定。下面各节是这些坑的来龙去脉。
 
 conventional commits（`feat(slot): ...`、`docs: ...`）；远程已建（2026-10-23）：`github.com/ntexplorer/oc-taskbar`（public，MIT）——提交后 `git push`；若 push 直连失败，按外部手册的 AGENTS.md 坑位 8 处置（等待自愈或 gh api 通道）；部署归外部手册步骤 8 管辖（clone + robocopy），其他终端照该步骤即装。
 
